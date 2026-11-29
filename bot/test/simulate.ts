@@ -229,7 +229,8 @@ try {
   c = take();
   const typed = sql(`SELECT answer, typed FROM answers WHERE task_id = ${tt.id} AND user_id = 3`)[0];
   ok(typed.answer === 'نوشتهٔ من' && typed.typed === 1, 'the typed answer is saved, tidied');
-  ok(sql('SELECT awaiting_task FROM users WHERE id = 3')[0].awaiting_task === null, 'and the bot stops waiting for typing');
+  // (The next question may itself be one to type, so the bot can be waiting again, but not for this one.)
+  ok(sql('SELECT awaiting_task FROM users WHERE id = 3')[0].awaiting_task !== tt.id, 'and the bot stops waiting for that answer');
 
   console.log('skip');
   await press(4, `a:${tt.id}:s`); take();
@@ -323,6 +324,17 @@ try {
   await say(1, '/name مریم'); take();
   await say(1, '/me'); c = take();
   ok(c[0].body.text.includes('مریم'), '/me shows the count and credits name');
+  // The site's numbers are kept for ten minutes: a second visit gets the same count, with the same date.
+  const v1 = await (await fetch(BASE + '/api/progress')).json() as any;
+  await say(2, '/next'); take();
+  const v2 = await (await fetch(BASE + '/api/progress')).json() as any;
+  ok(v1.as_of && v1.as_of === v2.as_of, 'the site reuses its numbers for a while instead of counting on every visit');
+  // The counts the bot kept as answers came in must equal a recount from the tables.
+  const counts = () => sql(`SELECT project_id, part, lines, lines_done, questions, questions_done, answers FROM parts ORDER BY project_id, part`);
+  const kept = counts();
+  const rc = await fetch(BASE + '/admin/recount', { method: 'POST', headers: { 'x-admin-secret': ADMIN } });
+  ok(rc.ok && JSON.stringify(kept) === JSON.stringify(counts()) && kept.some(r => r.answers > 0 && r.questions_done > 0 && r.lines_done > 0),
+     'progress counts kept as answers come in match a recount');
   const prog = await (await fetch(BASE + '/api/progress')).json() as any;
   const se = prog.projects.find((p: any) => p.id === 'sur-esrafil');
   ok(se.parts.length === 1 && se.parts[0].part === '6' && se.parts[0].lines_done > 0, 'the site gets progress per open issue');

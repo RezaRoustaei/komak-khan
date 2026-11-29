@@ -161,6 +161,19 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     word into `[؟]`, and the import refuses a book that still has one. 144 lines were rebuilt in the live
     database with a patch checked locally to give the same result as a fresh import; nobody had answered on them.
 
+## Landing page and the read limit (2026-11-29)
+
+56. **The site is an editorial page, not a form**: paper and ink (Floema's palette), Vazirmatn served from the site
+    (OFL), the paper's name large behind one real line from issue 6, and the bot's idea played once: the box draws
+    round «هزار», the two readings appear, one is picked. Little text; no outside fonts, scripts or trackers. The line
+    image is served from R2 under `site/`, which `/media/` alone can reach.
+57. **Progress comes from kept counts, not counting**: on the day of launch D1's free 5 million rows a day ran out
+    (mostly the import and patches, but every site visit counted all lines and questions, ~66,000 rows). Each part now
+    keeps its counts, changed in the same transaction as the answer; a recount rebuilds them after an import or a
+    hand edit, and the simulation checks the two agree. The site's numbers are kept ten minutes, with their date.
+    Railway was offered as a backend; one platform is simpler, and the Workers paid plan ($5) is the next step if
+    the free limits are outgrown.
+
 ## For your review
 
 - `node import/preview.ts sur-esrafil 60` writes `$KOMAK_DATA/build/sur-esrafil/preview.html`: 60 questions spread

@@ -3,6 +3,7 @@
 import { Bot } from './bot.ts';
 import { sendDaily } from './daily.ts';
 import { Db } from './db.ts';
+import { RECOUNT } from '../../shared/counts.ts';
 import { TelegramError, type Update } from './telegram.ts';
 
 export interface Env {
@@ -24,6 +25,7 @@ export default {
     if (path === '/telegram' && req.method === 'POST') return telegram(req, env);
     if (path === '/api/progress' && req.method === 'GET') return progress(env);
     if (path.startsWith('/admin/')) return admin(req, env, url);
+    if (path.startsWith('/media/') && req.method === 'GET') return media(path, env);
     if (env.ASSETS) return env.ASSETS.fetch(req);
     return new Response('not found', { status: 404 });
   },
@@ -54,12 +56,33 @@ async function telegram(req: Request, env: Env): Promise<Response> {
   return new Response('ok');
 }
 
+/**
+ * Images for the site that cannot live in the public repository (a line cut from a scan), kept in the bucket under
+ * site/ and put there with the admin image route. Only that prefix is public; question images stay private.
+ */
+async function media(path: string, env: Env): Promise<Response> {
+  const name = path.slice('/media/'.length);
+  if (!/^[a-z0-9-]+\.(jpg|png|webp)$/.test(name)) return new Response('not found', { status: 404 });
+  const obj = await env.IMAGES.get(`site/${name}`);
+  if (!obj) return new Response('not found', { status: 404 });
+  const type = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+  return new Response(obj.body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });
+}
+
+/**
+ * The site's numbers, kept in site_cache for ten minutes so a visit reads one row (D1's free plan limits rows
+ * read per day). `as_of` says when they were counted.
+ */
 async function progress(env: Env): Promise<Response> {
+  const headers = { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' };
+  const now = Math.floor(Date.now() / 1000);
+  const kept = await env.DB.prepare(`SELECT body, at FROM site_cache WHERE key = 'progress'`).first<{ body: string; at: number }>();
+  if (kept && now - kept.at < 600) return new Response(kept.body, { headers });
   const db = new Db(env.DB);
   const [projects, credits] = await Promise.all([db.progress(), db.credits()]);
-  return Response.json({ as_of: new Date().toISOString(), projects, credits }, {
-    headers: { 'cache-control': 'public, max-age=300' },
-  });
+  const body = JSON.stringify({ as_of: new Date(now * 1000).toISOString(), projects, credits });
+  await env.DB.prepare(`INSERT OR REPLACE INTO site_cache (key, body, at) VALUES ('progress', ?, ?)`).bind(body, now).run();
+  return new Response(body, { headers });
 }
 
 /** Routes for the maintainer's scripts, guarded by ADMIN_SECRET. */
@@ -68,6 +91,12 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
     return new Response('forbidden', { status: 403 });
   }
   const path = url.pathname;
+  // Rebuilds each part's progress counts from the tables, after a hand edit of tasks or lines (DEPLOY.md).
+  if (path === '/admin/recount' && req.method === 'POST') {
+    await env.DB.prepare(RECOUNT).run();
+    await env.DB.prepare(`DELETE FROM site_cache`).run();
+    return new Response('ok');
+  }
   // Question images: PUT uploads one, HEAD says whether it is there (the upload script skips those).
   if (path.startsWith('/admin/images/')) {
     const key = decodeURIComponent(path.slice('/admin/images/'.length));
@@ -96,6 +125,7 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
     const [project, part] = path.slice('/admin/parts/'.length).split('/').map(decodeURIComponent);
     const open = url.searchParams.get('open') !== '0';
     const r = await new Db(env.DB).setPartOpen(project, part ?? '', open);
+    await env.DB.prepare(`DELETE FROM site_cache`).run();   // the site shows the change at once
     return r.meta.changes ? Response.json({ project, part, open }) : new Response('no such part', { status: 404 });
   }
   if (path === '/admin/setup' && req.method === 'POST') {

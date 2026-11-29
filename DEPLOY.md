@@ -98,6 +98,11 @@ To rebuild the book folder from the raw readings (only if those change): `node i
 - **Open dataset**: `node export/dataset.ts sur-esrafil --remote` → `$KOMAK_DATA/dataset/sur-esrafil/<date>/`, with
   its card, CC0 licence, `train/` and `test/` (evaluation only). Needs `dataset-card.md` in the book folder. A
   finished version is never rewritten; give `--version` to name another.
+- **After any hand edit** of tasks or lines (a patch, a takedown), rebuild the progress counts:
+  `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount`. It reads every line and question
+  once (~100,000 rows of the 5 million a day), so not in a loop.
+- **Database changes** go in `bot/migrations/`; apply with `cd bot && npm run db:remote` before deploying the code that
+  needs them.
 - **Disputed questions** come to maintainers first in the bot; the export also lists them.
 - **Pause** a project: `UPDATE projects SET status = 'paused' WHERE id = '…'` (it disappears from the bot).
 - **Takedown** of a book: remove its images, then its questions and answers, and keep the project row as the record:
@@ -119,6 +124,6 @@ To rebuild the book folder from the raw readings (only if those change): `node i
 ## Costs
 
 Cloudflare's free plan covers a test with friends: 100,000 Worker requests a day, D1's 5 million rows read a day
-(picking a question reads a handful), 10 GB of R2 (Sur-e Esrafil's ~25,000 question images are roughly 400 MB). The
+(picking a question reads a handful; a site visit one row; see DECISIONS 57; `npx wrangler d1 info komak-khan` shows the last 24 hours), 10 GB of R2 (Sur-e Esrafil's ~25,000 question images are roughly 400 MB). The
 `/daily` cron sends to 12 people per quarter hour on the free plan's limits, so about 1,150 a day; past that, the
 Workers paid plan ($5 a month) and a larger `PER_RUN` in `bot/src/daily.ts`.

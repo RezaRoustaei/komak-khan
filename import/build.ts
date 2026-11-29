@@ -14,6 +14,7 @@ import { mkdirSync, existsSync, writeFileSync, renameSync, readFileSync, readdir
 import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { dataDir } from '../shared/env.ts';
+import { RECOUNT } from '../shared/counts.ts';
 import { lettersKey, inkLength } from '../shared/persian.ts';
 import { planLine, type Doubt } from './align.ts';
 import { measureInk, wordBoxes, spanBox, wordImage, lineImage as drawLine } from './box.ts';
@@ -188,6 +189,7 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
     };
     prune(imgDir);
     writeFileSync(manifestFile, JSON.stringify(manifest));
+    sql.push(RECOUNT + ';');   // the parts' progress counts, from what was just imported
     writeFileSync(join(outDir, 'import.sql.tmp'), sql.join('\n') + '\n');
     renameSync(join(outDir, 'import.sql.tmp'), join(outDir, 'import.sql'));
   }

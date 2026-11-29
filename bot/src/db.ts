@@ -5,6 +5,8 @@ import { cleanTyped } from '../../shared/persian.ts';
 
 export interface Task {
   id: number;
+  project_id: string;
+  part: string;
   ref: string;
   line_id: number;
   kind: 'word' | 'line';
@@ -169,7 +171,10 @@ export class Db {
     ).bind(task.id, user.id, clean, typed ? 1 : 0, Math.floor(Date.now() / 1000)).run();
     if (!ins.meta.changes) return false;
     if (clean === '') return true;   // a skip only keeps the question from coming back
-    await this.db.prepare('UPDATE tasks SET answer_count = answer_count + 1 WHERE id = ?').bind(task.id).run();
+    await this.db.batch([
+      this.db.prepare('UPDATE tasks SET answer_count = answer_count + 1 WHERE id = ?').bind(task.id),
+      this.db.prepare('UPDATE parts SET answers = answers + 1 WHERE project_id = ? AND part = ?').bind(task.project_id, task.part),
+    ]);
 
     // A known-answer question only scores the person; it is already settled.
     if (task.known_answer !== null && !maintainer) {
@@ -192,8 +197,15 @@ export class Db {
       outcome = decide(votes, task.answers_needed, task.answers_max);
     }
     if (outcome.status === 'open' || (task.status === 'done' && !maintainer)) return true;
-    await this.db.prepare('UPDATE tasks SET status = ?, result = ? WHERE id = ?')
-      .bind(outcome.status, outcome.status === 'done' ? outcome.result : null, task.id).run();
+    // The part's count moves with the question's status, judged on the stored status, not on this possibly stale
+    // copy, and in one transaction with the change itself.
+    await this.db.batch([
+      this.db.prepare(`UPDATE parts SET questions_done = questions_done + (?3 = 'done')
+          - ((SELECT status FROM tasks WHERE id = ?4) = 'done') WHERE project_id = ?1 AND part = ?2`)
+        .bind(task.project_id, task.part, outcome.status, task.id),
+      this.db.prepare('UPDATE tasks SET status = ?, result = ? WHERE id = ?')
+        .bind(outcome.status, outcome.status === 'done' ? outcome.result : null, task.id),
+    ]);
     if (outcome.status === 'done') await this.finishLine(task.line_id);
     return true;
   }
@@ -207,7 +219,12 @@ export class Db {
     ).bind(lineId).all<{ ref: string; result: string | null }>();
     const text = assemble(JSON.parse(line.parts) as Part[], new Map(results.map(r => [r.ref, r.result])));
     if (text !== null) {
-      await this.db.prepare(`UPDATE lines SET final_text = ?, status = 'done' WHERE id = ?`).bind(text, lineId).run();
+      await this.db.batch([
+        this.db.prepare(`UPDATE parts SET lines_done = lines_done + 1
+            WHERE (project_id, part) = (SELECT p.project_id, COALESCE(p.part, '') FROM lines l JOIN pages p ON p.id = l.page_id WHERE l.id = ?1)
+              AND (SELECT status FROM lines WHERE id = ?1) <> 'done'`).bind(lineId),
+        this.db.prepare(`UPDATE lines SET final_text = ?, status = 'done' WHERE id = ?`).bind(text, lineId),
+      ]);
     }
   }
 
@@ -225,35 +242,25 @@ export class Db {
   }
 
   /**
-   * Public numbers per open book and per open part, straight from the tables. A book's totals cover the whole
-   * book; each open part has its own. (Reads every line and question; the Worker caches the result.)
+   * Public numbers per open book and per open part, from the parts' stored counts (see migrations/0002). A book's
+   * totals cover the whole book, closed parts too; each open part has its own.
    */
   async progress() {
     const { results: books } = await this.db.prepare(`SELECT pr.id, pr.title_fa, pr.title_en, pr.rights_note, pr.takedown_contact,
-        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pr.id) AS lines,
-        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pr.id AND l.status = 'done') AS lines_done,
-        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pr.id AND l.status = 'done'
-           AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id)) AS lines_machines_agreed,
-        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pr.id) AS questions,
-        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pr.id AND t.status = 'done') AS questions_done,
-        (SELECT COUNT(*) FROM answers a JOIN tasks t ON t.id = a.task_id WHERE t.project_id = pr.id AND a.answer <> '') AS answers,
-        (SELECT COUNT(DISTINCT a.user_id) FROM answers a JOIN tasks t ON t.id = a.task_id
-           WHERE t.project_id = pr.id AND a.answer <> '') AS people
-      FROM projects pr WHERE pr.status = 'open'
-        AND EXISTS (SELECT 1 FROM parts WHERE project_id = pr.id AND open = 1) ORDER BY pr.sort, pr.id`).all<Record<string, any>>();
+        SUM(pt.lines) AS lines, SUM(pt.lines_done) AS lines_done, SUM(pt.questions) AS questions,
+        SUM(pt.questions_done) AS questions_done, SUM(pt.answers) AS answers,
+        (SELECT COUNT(*) FROM users u WHERE EXISTS (SELECT 1 FROM answers a JOIN tasks t ON t.id = a.task_id
+           WHERE a.user_id = u.id AND t.project_id = pr.id AND a.answer <> '')) AS people
+      FROM projects pr JOIN parts pt ON pt.project_id = pr.id WHERE pr.status = 'open'
+      GROUP BY pr.id HAVING MAX(pt.open) = 1 ORDER BY pr.sort, pr.id`).all<Record<string, any>>();
     for (const b of books) b.parts = await this.partsProgress(b.id);
     return books;
   }
 
   /** Progress of each open part of a book: lines done of lines, questions settled of questions. */
   async partsProgress(projectId: string) {
-    const { results } = await this.db.prepare(`SELECT pt.part, pt.label_fa,
-        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pt.project_id AND p.part IS pt.part) AS lines,
-        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pt.project_id AND p.part IS pt.part
-           AND l.status = 'done') AS lines_done,
-        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pt.project_id AND t.part = pt.part) AS questions,
-        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pt.project_id AND t.part = pt.part AND t.status = 'done') AS questions_done
-      FROM parts pt WHERE pt.project_id = ? AND pt.open = 1 ORDER BY pt.sort`).bind(projectId)
+    const { results } = await this.db.prepare(`SELECT part, label_fa, lines, lines_done, questions, questions_done
+        FROM parts WHERE project_id = ? AND open = 1 ORDER BY sort`).bind(projectId)
       .all<{ part: string; label_fa: string; lines: number; lines_done: number; questions: number; questions_done: number }>();
     return results;
   }

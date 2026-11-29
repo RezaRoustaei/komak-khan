@@ -4,143 +4,323 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>کمک‌خوان</title>
-<meta name="description" content="با چند ضربه در تلگرام، به خواندن دوبارهٔ روزنامه‌ها و کتاب‌های قدیمی فارسی کمک کنید.">
-<!-- No outside fonts, scripts or trackers: a visit is between the reader and this site only. -->
+<meta name="description" content="روزنامهٔ صور اسرافیل را با هم دوباره بخوانیم: در تلگرام، با یک ضربه بگویید کدام خوانش درست است.">
+<meta name="theme-color" content="#f2efea">
+<link rel="preload" href="/fonts/Vazirmatn-wght.woff2" as="font" type="font/woff2" crossorigin>
+<!-- No outside fonts, scripts or trackers: a visit is between the reader and this site only.
+     Vazirmatn (SIL Open Font License, fonts/Vazirmatn-OFL.txt) is served from this site. -->
 <style>
+  @font-face {
+    font-family: Vazirmatn; src: url(/fonts/Vazirmatn-wght.woff2) format("woff2");
+    font-weight: 100 900; font-display: swap;
+  }
   :root {
-    --bg: #fbf8f2; --fg: #1f1b16; --muted: #6b6359; --line: #e4ddd1; --card: #ffffff;
-    --accent: #b8325e; --accent-fg: #ffffff; --bar: #ece5d9;
+    --paper: #f2efea; --paper-2: #ebe7df; --card: #faf8f4; --ink: #241f21; --muted: #6f6763; --line: #d9d3c9;
+    --box: #d6336c;                       /* the bot's question box */
+    --ease: cubic-bezier(.19, 1, .22, 1);
+    --gutter: clamp(16px, 10px + 1.6vw, 40px);
   }
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17140f; --fg: #ede6da; --muted: #a59b8d; --line: #332d25; --card: #1f1b15;
-      --accent: #e0668f; --accent-fg: #17140f; --bar: #2c271f;
-    }
+    :root { --paper: #191617; --paper-2: #221e1f; --card: #f2efea; --ink: #f2efea; --muted: #a8a09a; --line: #3a3435; }
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font-family: Vazirmatn, "Vazir", Tahoma, "Noto Naskh Arabic", "Geeza Pro", system-ui, sans-serif;
-    font-size: 17px; line-height: 1.9;
+    margin: 0; background: var(--paper); color: var(--ink);
+    font-family: Vazirmatn, Tahoma, sans-serif; font-size: 17px; line-height: 1.8; font-weight: 400;
+    overflow-x: hidden;
   }
-  main { max-width: 680px; margin: 0 auto; padding: 48px 16px 64px; }
-  h1 { font-size: 2.2rem; margin: 0 0 4px; letter-spacing: 0; }
-  h2 { font-size: 1.15rem; margin: 40px 0 8px; }
-  p { margin: 0 0 12px; }
-  .lead { font-size: 1.2rem; color: var(--muted); margin-bottom: 24px; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--box); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { font-weight: 500; line-height: 1.35; margin: 0; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+
+  /* ---- top bar ---- */
+  .top {
+    position: absolute; inset: 0 0 auto 0; z-index: 5;
+    display: flex; justify-content: space-between; align-items: center; padding: 18px var(--gutter);
+  }
+  .brand { font-weight: 700; font-size: 18px; text-decoration: none; }
+  .top nav { display: flex; gap: 6px; }
+  .top nav a {
+    text-decoration: none; font-size: 14px; padding: 6px 14px; border-radius: 999px; background: var(--card);
+    color: #241f21;
+  }
+
+  /* ---- hero: the paper's name, one of its lines in front, the pitch at the side ---- */
+  .hero {
+    position: relative; min-height: min(100svh, 1000px); padding: 96px var(--gutter) 48px;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+  }
+  /* The name and the line form one block, so the line always overlaps the lower part of the name. */
+  .stage { position: relative; width: 100%; display: flex; justify-content: center; }
+  .mark {
+    position: absolute; inset-inline: 0; top: 0; text-align: center; z-index: 0; pointer-events: none;
+    font-weight: 900; line-height: 1; white-space: nowrap; letter-spacing: 0;
+    font-size: clamp(64px, 15.5vw, 300px); color: var(--ink);
+    will-change: transform;
+  }
+  .specimen {
+    position: relative; z-index: 2; margin: 0; width: min(760px, 100%); margin-top: clamp(50px, 11vw, 210px);
+    background: var(--card); color: #241f21; border-radius: 18px; padding: clamp(16px, 3vw, 28px);
+    box-shadow: 0 1px 0 rgba(36,31,33,.04), 0 30px 60px -30px rgba(36,31,33,.35);
+  }
+  .line { position: relative; border-radius: 10px; overflow: hidden; background: #fff; }
+  .line img { display: block; width: 100%; height: auto; aspect-ratio: 1216 / 140; }
+  /* Where «هزار» stands on the line, as a share of its width (measured on the image). */
+  .line svg { position: absolute; top: 4%; height: 92%; left: 50.5%; width: 11.2%; overflow: visible; }
+  .line rect { fill: none; stroke: var(--box); stroke-width: 3; stroke-dasharray: 400; stroke-dashoffset: 400; }
+  .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+  .ask .q { font-size: 15px; margin-inline-end: auto; }
+  .chip {
+    font: inherit; font-size: 16px; border: 1px solid var(--line); background: #fff; color: #241f21;
+    padding: 6px 20px; border-radius: 999px; opacity: 0; transform: translateY(8px);
+  }
+  .chip.picked { background: #241f21; color: #f2efea; border-color: #241f21; }
+  .source { margin-top: 12px; font-size: 13px; color: #6f6763; }
+
+  .pitch {
+    position: relative; z-index: 3; width: 100%; display: grid; gap: 28px; margin-top: 40px;
+    grid-template-columns: minmax(0, 1fr) auto; align-items: end;
+  }
+  .pitch h1 { font-size: clamp(28px, 20px + 1.8vw, 44px); max-width: 15em; }
+  .pitch p { color: var(--muted); max-width: 30em; margin-top: 10px; }
+  .go { display: grid; gap: 8px; justify-items: start; }
   .cta {
-    display: inline-block; background: var(--accent); color: var(--accent-fg); text-decoration: none;
-    padding: 12px 22px; border-radius: 10px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 500; font-size: 17px;
+    background: var(--ink); color: var(--paper); padding: 14px 26px; border-radius: 999px;
+    transition: transform .5s var(--ease);
   }
-  .cta:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
-  ol.steps { padding-inline-start: 1.3em; margin: 0; list-style-type: persian; }
-  ol.steps li { margin-bottom: 6px; }
-  .project { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 12px 0; }
-  .project h3 { margin: 0 0 6px; font-size: 1.1rem; }
-  .bar { height: 10px; background: var(--bar); border-radius: 5px; overflow: hidden; margin: 8px 0; }
-  .bar > span { display: block; height: 100%; background: var(--accent); min-width: 2px; }
-  .nums { color: var(--muted); font-size: .95rem; }
-  .bar.thin { height: 6px; margin: 2px 0 8px; }
-  .small { color: var(--muted); font-size: .88rem; }
-  .credits { columns: 2 12em; column-gap: 24px; padding: 0; list-style: none; margin: 0; }
-  .credits li { break-inside: avoid; }
-  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
-  a { color: var(--accent); }
+  .cta:hover { transform: translateY(-2px); }
+  .cta svg { width: 18px; height: 18px; }
+  .go small { color: var(--muted); font-size: 13px; }
+
+  /* ---- sections below ---- */
+  section.band { padding: clamp(64px, 9vw, 120px) var(--gutter); }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+  .band h2 { font-size: clamp(24px, 18px + 1.2vw, 34px); margin-bottom: 28px; }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .step { border-top: 1px solid var(--line); padding-top: 16px; }
+  .step b { display: block; font-weight: 500; font-size: 18px; margin-bottom: 4px; }
+  .step span { color: var(--muted); font-size: 16px; }
+
+  .book { background: var(--paper-2); border-radius: 18px; padding: clamp(20px, 3vw, 32px); }
+  .book + .book { margin-top: 16px; }
+  .book-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .book h3 { font-size: 22px; }
+  .pct { font-size: clamp(36px, 28px + 2vw, 56px); font-weight: 300; line-height: 1; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 14px 0 6px; }
+  .bar > span { display: block; height: 100%; background: var(--box); min-width: 2px; transition: width 1.2s var(--ease); }
+  .meta { color: var(--muted); font-size: 15px; }
+  .parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 24px; margin-top: 22px; }
+  .part .bar { height: 4px; margin: 6px 0 0; }
+  .part div:first-child { display: flex; justify-content: space-between; font-size: 15px; }
+  .part em { font-style: normal; color: var(--muted); }
+  .book .start { display: inline-block; margin-top: 18px; font-size: 15px; }
+  .empty { color: var(--muted); }
+
+  .credits { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+  .credits li { background: var(--paper-2); padding: 4px 14px; border-radius: 999px; font-size: 15px; }
+
+  footer { padding: 32px var(--gutter) 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer .wrap { display: grid; gap: 8px; }
+  footer a { color: var(--ink); }
+
+  /* ---- entrance: the line rises, the box draws, the choices come, one is picked ---- */
+  .js .specimen, .js .pitch { opacity: 0; transform: translateY(40px); }
+  .js .mark { opacity: 0; transform: scale(.94); }
+  .in .specimen, .in .pitch { opacity: 1; transform: none; transition: opacity 1.2s var(--ease), transform 1.3s var(--ease); }
+  .in .pitch { transition-delay: .25s; }
+  .in .mark { opacity: 1; transform: none; transition: opacity 1.2s var(--ease), transform 1.2s var(--ease); }
+  .in .line rect { stroke-dashoffset: 0; transition: stroke-dashoffset 1s var(--ease) .9s; }
+  .in .chip { opacity: 1; transform: none; transition: opacity .6s var(--ease), transform .6s var(--ease); }
+  .in .chip:nth-of-type(1) { transition-delay: 1.5s; }
+  .in .chip:nth-of-type(2) { transition-delay: 1.62s; }
+  .in .chip.picked { transition: opacity .6s var(--ease) 1.62s, transform .6s var(--ease) 1.62s, background .4s, color .4s; }
+  @media (prefers-reduced-motion: reduce) {
+    .js .specimen, .js .pitch, .js .mark, .chip { opacity: 1 !important; transform: none !important; transition: none !important; }
+    .line rect { stroke-dashoffset: 0; transition: none !important; }
+  }
+
+  @media (max-width: 743px) {
+    body { font-size: 16px; }
+    .top nav a.hide-sm { display: none; }
+    .hero { padding-top: 84px; justify-content: flex-start; }
+    .mark { font-size: 19vw; }
+    .specimen { margin-top: 17vw; border-radius: 14px; }
+    .pitch { grid-template-columns: 1fr; gap: 22px; margin-top: 32px; }
+    .steps { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>کمک‌خوان</h1>
-  <p class="lead">خوانا هنوز باید بهتر شود؛ بیایید «صور اسرافیل» را با هم دوباره بخوانیم.</p>
+<header class="top">
+  <a class="brand" href="/">کمک‌خوان</a>
+  <nav>
+    <a href="#progress">پیشرفت</a>
+    <a class="hide-sm" href="https://github.com/RezaRoustaei/komak-khan">کد</a>
+  </nav>
+</header>
 
-  <p>ماشین‌ها روزنامه‌ها و کتاب‌های قدیمی فارسی را می‌خوانند، ولی گاهی سرِ یک کلمه شک دارند. کمک‌خوان آن سطر را در تلگرام نشانتان می‌دهد، کلمه را در کادر می‌گذارد و شما خوانش درست را انتخاب می‌کنید. هر پرسش چند ثانیه است.</p>
+<section class="hero" aria-labelledby="headline">
+  <div class="stage">
+  <div class="mark" id="mark" aria-hidden="true">صور اسرافیل</div>
 
-  <p class="small" id="books-note"></p>
-  <p><a class="cta" id="bot-link" href="#">شروع در تلگرام</a></p>
-  <p class="small">بدون ثبت‌نام. فقط شناسهٔ تلگرام و پاسخ‌هایتان نگه داشته می‌شود؛ نام شما فقط اگر خودتان بخواهید در فهرست سپاس می‌آید.</p>
+  <figure class="specimen" aria-label="یک سطر از صور اسرافیل، با کلمه‌ای که ماشین‌ها سرش شک دارند">
+    <div class="line">
+      <img src="/media/hero-line.jpg" alt="«…چنانکه اگر هزار بار دیگر حکم بقتل ما دهند»" width="1216" height="140">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <rect x="0" y="0" width="100" height="100" rx="10" ry="12" vector-effect="non-scaling-stroke" pathLength="400"/>
+      </svg>
+    </div>
+    <div class="ask">
+      <span class="q">در کادر چه نوشته؟</span>
+      <span class="chip">منار</span>
+      <span class="chip" id="pick">هزار</span>
+    </div>
+    <figcaption class="source">صور اسرافیل، شمارهٔ ۶، ۱۲۸۶ خورشیدی</figcaption>
+  </figure>
+  </div>
 
-  <h2>چطور کار می‌کند</h2>
-  <ol class="steps">
-    <li>سه خوانندهٔ ماشینی (خوانا، Gemini و Claude) هر سطر را می‌خوانند.</li>
-    <li>جایی که با هم فرق دارند، از شما می‌پرسیم: کدام درست است؟ یا اگر هیچ‌کدام، خودتان بنویسید.</li>
-    <li>وقتی دو سه نفر به یک پاسخ برسند، آن تکه خوانده شده است.</li>
-  </ol>
+  <div class="pitch">
+    <div>
+      <h1 id="headline">روزنامه‌ای از ۱۲۸۶ را با هم دوباره بخوانیم</h1>
+      <p>ماشین‌ها سر بعضی کلمه‌ها شک دارند. در تلگرام، با یک ضربه بگویید درستش کدام است.</p>
+    </div>
+    <div class="go">
+      <a class="cta" id="bot-link" href="https://t.me/komakkhan_bot">
+        شروع در تلگرام
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+      </a>
+      <small id="books-note">بی‌ثبت‌نام. پاسخ‌ها بی‌نام و آزاد (CC0) منتشر می‌شوند.</small>
+    </div>
+  </div>
+</section>
 
-  <h2>کار شما کجا می‌رود</h2>
-  <p>ما روزنامه‌ها و کتاب‌های قدیمی فارسی را دیجیتال می‌کنیم. هر پاسخ شما هم متن آن‌ها را برای همه آزاد می‌کند و هم داده‌ای آزاد می‌سازد تا ماشین‌ها فارسی چاپی را بهتر بخوانند. پاسخ‌ها بی‌نام و با پروانهٔ آزاد CC0 منتشر می‌شوند؛ بخشی از داده فقط برای آزمودن ماشین‌ها کنار گذاشته می‌شود.</p>
+<section class="band">
+  <div class="wrap">
+    <h2>هر پاسخ، دو کار می‌کند</h2>
+    <div class="steps">
+      <div class="step"><b>ماشین‌ها می‌خوانند</b><span>سه خوانندهٔ ماشینی هر سطر را می‌خوانند.</span></div>
+      <div class="step"><b>شما شک را برطرف می‌کنید</b><span>جایی که فرق دارند، چند نفر درستش را انتخاب می‌کنند.</span></div>
+      <div class="step"><b>همه‌چیز آزاد می‌شود</b><span>متن کتاب برای همه، و داده‌ای برای اینکه ماشین‌ها فارسی را بهتر بخوانند.</span></div>
+    </div>
+  </div>
+</section>
 
-  <h2>پیشرفت</h2>
-  <div id="projects"><p class="small">در حال بارگذاری…</p></div>
-  <p class="small" id="as-of"></p>
+<section class="band" id="progress" style="padding-top: 0">
+  <div class="wrap">
+    <h2>تا اینجا</h2>
+    <div id="projects"><p class="empty">در حال بارگذاری…</p></div>
+  </div>
+</section>
 
-  <h2>با سپاس از</h2>
-  <ul class="credits" id="credits"><li class="small">هنوز کسی نامی نداده است.</li></ul>
+<section class="band" id="thanks" style="padding-top: 0" hidden>
+  <div class="wrap">
+    <h2>با سپاس از</h2>
+    <ul class="credits" id="credits"></ul>
+  </div>
+</section>
 
-  <footer class="small">
-    <p>کمک‌خوان کار سازندهٔ خوانا است. اگر صاحب حقی در یکی از این کتاب‌هایید و می‌خواهید برداشته شود، نشانی تماس هر کتاب کنار همان کتاب آمده است.</p>
-  </footer>
-</main>
+<footer>
+  <div class="wrap">
+    <p id="as-of"></p>
+    <p>پاسخ‌ها با پروانهٔ CC0 منتشر می‌شوند؛ بخشی از داده فقط برای آزمودن ماشین‌ها کنار گذاشته می‌شود. از شما فقط شناسهٔ تلگرام و پاسخ‌هایتان نگه داشته می‌شود.</p>
+    <p><a href="https://github.com/RezaRoustaei/komak-khan">کد کمک‌خوان</a> آزاد است.</p>
+  </div>
+</footer>
+
 <script>
-  // The bot's Telegram username. PLACEHOLDER until the bot exists (see DECISIONS.md).
+  // The bot's Telegram username.
   const BOT_USERNAME = 'komakkhan_bot';
-  document.getElementById('bot-link').href = 'https://t.me/' + BOT_USERNAME;
+  const root = document.documentElement;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  root.classList.add('js');
+
+  // Entrance, then «هزار» is picked: the bot's whole idea in one moment.
+  let started = false;
+  const start = () => {
+    if (started) return; started = true;
+    root.classList.add('in');
+    setTimeout(() => document.getElementById('pick').classList.add('picked'), still ? 0 : 2900);
+  };
+  addEventListener('load', () => requestAnimationFrame(start));
+  setTimeout(start, 1500);   // in case the image is slow
+
+  // The paper's name drifts down as the hero scrolls away, behind the line.
+  const mark = document.getElementById('mark');
+  if (!still) {
+    let ticking = false;
+    addEventListener('scroll', () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => {
+        const y = Math.min(scrollY, innerHeight);
+        mark.style.transform = `translateY(${(y * 0.35).toFixed(1)}px)`;
+        ticking = false;
+      });
+    }, { passive: true });
+  }
 
   const fa = n => Number(n).toLocaleString('fa-IR');
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const bar = share => { const b = el('div', 'bar'), f = el('span'); f.style.width = '0%'; b.append(f);
+    requestAnimationFrame(() => setTimeout(() => { f.style.width = (100 * share).toFixed(1) + '%'; }, 100)); return b; };
+  const startLink = id => `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(id)}`;
 
   fetch('/api/progress').then(r => r.json()).then(data => {
     const box = document.getElementById('projects');
     box.textContent = '';
-    // Say how many books there are, as the bot does: none, the only one, or several to choose from.
     const note = document.getElementById('books-note');
     const n = data.projects.length;
+    // Say how many books there are, as the bot does: none, the only one, or several to choose from.
     if (n === 0) {
       note.textContent = 'هنوز کتابی آمادهٔ خواندن نیست؛ به‌زودی.';
-      box.append(el('p', 'small', 'هنوز کتابی باز نشده است.'));
+      box.append(el('p', 'empty', 'هنوز کتابی باز نشده است.'));
     } else if (n === 1) {
-      note.textContent = `فعلاً فقط یک کتاب آمادهٔ خواندن است: «${data.projects[0].title_fa}».`;
-      document.getElementById('bot-link').href = `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(data.projects[0].id)}`;
+      document.getElementById('bot-link').href = startLink(data.projects[0].id);
     } else {
-      note.textContent = `${fa(n)} کتاب آمادهٔ خواندن است؛ در تلگرام یکی را انتخاب کنید، یا «فرقی نمی‌کند».`;
+      note.textContent = `${fa(n)} کتاب باز است. بی‌ثبت‌نام؛ پاسخ‌ها آزاد (CC0).`;
     }
     for (const p of data.projects) {
-      const card = el('div', 'project');
-      card.append(el('h3', null, p.title_fa));
-      const bar = el('div', 'bar'); const fill = el('span');
-      fill.style.width = (p.lines ? (100 * p.lines_done / p.lines) : 0).toFixed(1) + '%';
-      bar.append(fill); card.append(bar);
-      card.append(el('div', 'nums', `${fa(p.lines_done)} از ${fa(p.lines)} سطر خوانده شده`));
-      card.append(el('div', 'small',
-        `از این‌ها ${fa(p.lines_machines_agreed)} سطر را ماشین‌ها همه یکسان خوانده‌اند و بقیه را مردم. ` +
-        `${fa(p.questions_done)} از ${fa(p.questions)} پرسش بسته شده؛ ${fa(p.answers)} پاسخ از ${fa(p.people)} نفر.`));
-      // The book opens a part (an issue) at a time: each open part with its own bar.
+      const card = el('article', 'book');
+      const head = el('div', 'book-head');
+      head.append(el('h3', null, p.title_fa));
+      const share = p.lines ? p.lines_done / p.lines : 0;
+      head.append(el('div', 'pct', `٪${fa(Math.floor(share * 1000) / 10)}`));
+      card.append(head, bar(share));
+      card.append(el('p', 'meta',
+        `${fa(p.lines_done)} از ${fa(p.lines)} سطر خوانده شده؛ ${fa(p.answers)} پاسخ از ${fa(p.people)} نفر.`));
       if (p.parts && p.parts.length) {
-        card.append(el('div', 'small', 'شماره‌های باز:'));
+        const parts = el('div', 'parts');
         for (const pt of p.parts) {
           const row = el('div', 'part');
-          row.append(el('span', 'small', `${pt.label_fa}: ${fa(pt.lines_done)} از ${fa(pt.lines)} سطر`));
-          const b = el('div', 'bar thin'); const f = el('span');
-          f.style.width = (pt.lines ? (100 * pt.lines_done / pt.lines) : 0).toFixed(1) + '%';
-          b.append(f); row.append(b); card.append(row);
+          const top = el('div');
+          top.append(el('span', null, pt.label_fa), el('em', null, `${fa(pt.lines_done)} از ${fa(pt.lines)}`));
+          row.append(top, bar(pt.lines ? pt.lines_done / pt.lines : 0));
+          parts.append(row);
         }
+        card.append(parts);
       }
-      const rights = el('div', 'small');
-      rights.textContent = `${p.rights_note} — درخواست برداشتن: ${p.takedown_contact}`;
+      // Every book shows its rights note and where to ask for removal.
+      const rights = el('p', 'meta');
+      rights.style.marginTop = '20px';
+      rights.append(p.rights_note + ' ');
+      if (/^https?:\/\//.test(p.takedown_contact)) {
+        const a = el('a', null, 'درخواست حذف'); a.href = p.takedown_contact; rights.append(a);
+      } else {
+        rights.append(`درخواست حذف: ${p.takedown_contact}`);
+      }
       card.append(rights);
-      if (n > 1) {
-        const start = el('a', 'small', 'شروع با همین کتاب در تلگرام');
-        start.href = `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(p.id)}`;
-        const startRow = el('div'); startRow.append(start); card.append(startRow);
-      }
+      if (n > 1) { const a = el('a', 'start', 'شروع با همین کتاب'); a.href = startLink(p.id); card.append(a); }
       box.append(card);
     }
     const d = new Date(data.as_of);
     document.getElementById('as-of').textContent =
-      `این اعداد مستقیم از پایگاه داده آمده‌اند، تا ${d.toLocaleString('fa-IR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Tehran' })} به وقت تهران.`;
+      `اعداد مستقیم از پایگاه داده‌اند، تا ${d.toLocaleString('fa-IR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Tehran' })} به وقت تهران.`;
     if (data.credits.length) {
-      const ul = document.getElementById('credits'); ul.textContent = '';
+      const ul = document.getElementById('credits');
       for (const name of data.credits) ul.append(el('li', null, name));
+      document.getElementById('thanks').hidden = false;
     }
   }).catch(() => {
     document.getElementById('projects').textContent = 'پیشرفت الان در دسترس نیست.';
