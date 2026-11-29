@@ -1,9 +1,9 @@
-// Uploads a project's question images to the bot's R2 bucket through the admin route.
+// Uploads a project's question images to the bot's server through the admin route.
 //
 //   node import/upload.ts sur-esrafil [--check]
 //
 // Each finished upload is appended to $KOMAK_DATA/build/<project>/uploaded-<host>.txt, so a stopped upload resumes where
-// it was. --check asks the bucket instead of trusting that list (slower; use after deleting a bucket).
+// it was. --check asks the server instead of trusting that list (slower; use after losing the images).
 
 import { readdirSync, readFileSync, existsSync, appendFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -22,7 +22,7 @@ const check = process.argv.includes('--check');
 const base = env('KOMAK_BOT_URL').replace(/\/$/, '');
 const secret = env('ADMIN_SECRET');
 const imgDir = dataDir('build', project, 'images');
-// One list per bot address: the local test bucket and the real one are different buckets.
+// One list per bot address: a local server and the real one keep different images.
 const doneFile = dataDir('build', project, `uploaded-${new URL(base).host.replace(/[^a-z0-9.-]/gi, '_')}.txt`);
 // Each entry is "key<TAB>drawing": an image redrawn since (a changed box) is uploaded again.
 const manifestFile = dataDir('build', project, 'images.json');

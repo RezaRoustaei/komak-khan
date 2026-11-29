@@ -4,8 +4,8 @@
   "type": "module",
   "description": "Import and export scripts. The bot itself is in bot/.",
   "scripts": {
-    "test": "node --test import/*.test.ts export/*.test.ts bot/test/*.test.ts",
-    "simulate": "node bot/test/simulate.ts"
+    "test": "node --disable-warning=ExperimentalWarning --test import/*.test.ts export/*.test.ts bot/test/*.test.ts",
+    "simulate": "node --disable-warning=ExperimentalWarning bot/test/simulate.ts"
   },
   "dependencies": {
     "sharp": "^0.34.5"

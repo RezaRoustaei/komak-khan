@@ -1,13 +1,14 @@
-// End-to-end check of the bot against a fake Telegram, using a local D1 and R2 (no real Telegram, no network).
+// End-to-end check of the bot against a fake Telegram, with its own database and image folder (no network).
 //
 //   node bot/test/simulate.ts        (from the repository root; needs $KOMAK_DATA/books/sur-esrafil)
 //
 // Makes two small test books in a temporary folder from pages of Sur-e Esrafil's book folder (one with held-out
-// pages, one tiny), builds them, starts a fake Telegram API that records every call, runs `wrangler dev` pointed at
-// it with a fresh local database, uploads the images, and plays volunteers through the main paths.
+// pages, one tiny), builds them, starts a fake Telegram API that records every call, runs the bot's server pointed
+// at it with a fresh data folder, imports the books and uploads the images, and plays volunteers through the main
+// paths. Last, on a database padded with a busy day, it checks that no query reads more than it should.
 
 import { createServer } from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { rmSync, writeFileSync, existsSync, readFileSync, mkdtempSync, mkdirSync, symlinkSync, copyFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -26,7 +27,6 @@ interface Call { method: string; body: any }
 let calls: Call[] = [];
 let msgId = 1;
 const blocked = new Set<number>();
-const d1Today = { read: 1_000_000, written: 10_000 };   // what the fake analytics API reports
 const tg = createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
@@ -40,11 +40,6 @@ const tg = createServer(async (req, res) => {
     for (const m of text.matchAll(/name="([^"]+)"\r\n\r\n([\s\S]*?)\r\n--/g)) body[m[1]] = Buffer.from(m[2], 'latin1').toString('utf8');
     body.photo_bytes = raw.length;
     if (body.reply_markup) body.reply_markup = JSON.parse(body.reply_markup);
-  }
-  if (method === 'graphql') {   // Cloudflare's analytics, for the usage watcher
-    res.end(JSON.stringify({ data: { viewer: { accounts: [{ d1AnalyticsAdaptiveGroups: [
-      { sum: { rowsRead: d1Today.read / 2, rowsWritten: d1Today.written } }, { sum: { rowsRead: d1Today.read / 2, rowsWritten: 0 } }] }] } } }));
-    return;
   }
   calls.push({ method, body });
   const chat = Number(body.chat_id);
@@ -81,36 +76,40 @@ makeBook('sur-esrafil', onPages(['p11', 'p12', 'p53', 'p54', 'p55', 'p56']), { t
 makeBook('second', onPages(['p13']).slice(0, 6), { title_fa: 'کتاب دوم', takedown_contact: 'test contact', held_out_parts: [], open_parts: ['1'] });
 makeBook('unready', onPages(['p14']).slice(0, 3), { takedown_contact: '', open_parts: [] });
 
-// ---- local database and bot ----
-const wrangler = (...args: string[]) => execFileSync('npx', ['wrangler', ...args], { cwd: BOT, stdio: 'pipe' }).toString();
-const sql = (q: string): any[] => JSON.parse(wrangler('d1', 'execute', 'komak-khan', '--local', '--json', '--command', q))[0].results;
-
-rmSync(join(BOT, '.wrangler'), { recursive: true, force: true });
-const devVars = join(BOT, '.dev.vars');
-const hadDevVars = existsSync(devVars) ? readFileSync(devVars) : null;
-writeFileSync(devVars, `TELEGRAM_BOT_TOKEN=test\nTELEGRAM_WEBHOOK_SECRET=${SECRET}\nADMIN_SECRET=${ADMIN}\nMAINTAINER_IDS=${MAINTAINER}\nTELEGRAM_API=http://localhost:${TG_PORT}\n` +
-  `CF_API_TOKEN=test\nCF_ACCOUNT_ID=test\nD1_DATABASE_ID=test\nCF_API=http://localhost:${TG_PORT}\n`);
-wrangler('d1', 'migrations', 'apply', 'komak-khan', '--local');
-for (const id of ['sur-esrafil', 'second']) {
-  await build(id);
-  wrangler('d1', 'execute', 'komak-khan', '--local', '--file', join(TMP, 'build', id, 'import.sql'));
-}
-sql(`UPDATE projects SET status = 'open' WHERE id = 'sur-esrafil'`);   // 'second' opens later in the run
-
-const dev = spawn('npx', ['wrangler', 'dev', '--test-scheduled', '--port', String(BOT_PORT)], { cwd: BOT, stdio: 'pipe' });
+// ---- the server, with its own data folder ----
+const DATA = join(TMP, 'server');
+process.env.DATA_DIR = DATA;   // the export scripts read the same database
+const dev = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', join(BOT, 'server.ts')], {
+  cwd: BOT, stdio: 'pipe',
+  env: { ...process.env, PORT: String(BOT_PORT), DATA_DIR: DATA, TELEGRAM_BOT_TOKEN: 'test', TELEGRAM_WEBHOOK_SECRET: SECRET,
+    ADMIN_SECRET: ADMIN, MAINTAINER_IDS: String(MAINTAINER), TELEGRAM_API: `http://localhost:${TG_PORT}` },
+});
 let devLog = '';
 dev.stdout.on('data', d => devLog += d); dev.stderr.on('data', d => devLog += d);
+dev.on('exit', (code, signal) => devLog += `\nserver exited: ${code ?? signal}\n`);
 const cleanup = () => {
   dev.kill(); tg.close();
-  if (hadDevVars) writeFileSync(devVars, hadDevVars); else rmSync(devVars, { force: true });
   rmSync(TMP, { recursive: true, force: true });
 };
 process.on('exit', cleanup);
 for (let i = 0; ; i++) {
-  try { if ((await fetch(BASE + '/api/progress')).ok) break; } catch {}
-  if (i > 60) { console.log(devLog); throw new Error('wrangler dev did not start'); }
-  await new Promise(r => setTimeout(r, 1000));
+  try { if ((await fetch(BASE + '/healthz')).ok) break; } catch {}
+  if (i > 60) { console.log(devLog); throw new Error('the server did not start'); }
+  await new Promise(r => setTimeout(r, 250));
 }
+// The test's own look at the database: the same file, beside the server (WAL lets both use it).
+const { DatabaseSync } = await import('node:sqlite');
+const openDb = () => { const d = new DatabaseSync(join(DATA, 'komak-khan.sqlite')); d.exec('PRAGMA busy_timeout = 5000'); return d; };
+let sqlDb = openDb();
+const sql = (q: string): any[] => sqlDb.prepare(q).all();
+const admin = (path: string, body?: BodyInit, method = 'POST') =>
+  fetch(BASE + path, { method, headers: { 'x-admin-secret': ADMIN }, body });
+for (const id of ['sur-esrafil', 'second']) {
+  await build(id);
+  const r = await admin('/admin/sql', readFileSync(join(TMP, 'build', id, 'import.sql'), 'utf8'));
+  assert.ok(r.ok, `import ${id}: ${await r.text()}`);
+}
+sql(`UPDATE projects SET status = 'open' WHERE id = 'sur-esrafil'`);   // 'second' opens later in the run
 
 let updateId = 1;
 async function update(u: object) {
@@ -404,42 +403,35 @@ try {
   try { await exportDataset('sur-esrafil', { remote: false, version: 'sim' }); } catch (e) { again = (e as Error).message; }
   ok(again.includes('never rewritten'), 'a finished version is never rewritten');
 
-  console.log('usage');
-  const cron = async () => { await fetch(`${BASE}/__scheduled?cron=*/15+*+*+*+*`); await new Promise(r => setTimeout(r, 400)); };
-  const warnings = () => take().filter(x => x.method === 'sendMessage' && x.body.chat_id === MAINTAINER && x.body.text.startsWith('⚠️'));
-  take();
-  await say(MAINTAINER, '/usage'); c = take();
-  ok(c[0].body.text.includes('۱٬۰۰۰٬۰۰۰') && c[0].body.text.includes('(۲۰٪)') && c[0].body.text.includes('(۱۰٪)'),
-     'a maintainer sees today\'s reads and writes against the free allowance');
-  await say(51, '/usage'); c = take();
-  ok(!c[0].body.text.includes('٪'), 'nobody else does');
-  await cron();
-  ok(warnings().length === 0, 'at 20% the watcher says nothing');
-  d1Today.written = 82_000;
-  await cron();
-  const w = warnings();
-  ok(w.length === 1 && w[0].body.text.includes('۸۲٪'), 'at 82% of writes it warns the maintainers');
-  await cron();
-  ok(warnings().length === 0, 'once');
-  d1Today.written = 96_000;
-  await cron();
-  ok(warnings().length === 1, 'and again at 95%');
+  console.log('backups');
+  const backup = await admin('/admin/backup', undefined, 'GET');
+  const saved = new Uint8Array(await backup.arrayBuffer());
+  ok(backup.ok && Buffer.from(saved.subarray(0, 15)).toString() === 'SQLite format 3', 'a maintainer can download a copy of the database');
+  const before = sql('SELECT COUNT(*) n FROM answers')[0].n;
+  sql(`DELETE FROM answers WHERE user_id = 2`);
+  let res2 = await admin('/admin/restore', saved);
+  ok(res2.status === 404 && sql('SELECT COUNT(*) n FROM answers')[0].n < before, 'restoring needs ?really=1');
+  sqlDb.close();   // the server swaps the file; look at the new one afterwards
+  res2 = await admin('/admin/restore?really=1', saved);
+  sqlDb = openDb();
+  const restored = await res2.json() as any;
+  ok(res2.ok && restored.answers === before, 'and brings the database back as it was in the copy');
+  await say(2, '/me'); c = take();
+  ok(c[0].body.text.includes('مریم'), 'the bot goes on with the restored database at once');
+  ok(readdirSync(join(DATA, 'backups')).some(f => f.startsWith('before-restore-')), 'the database as it was before is kept');
 
-  console.log('read budget');
-  // A busy day: 400 more people, and one keen volunteer among them. A query that
-  // counts or scans answers now reads thousands of rows and breaks the budget; one that walks an index does not.
+  console.log('reads');
+  // A busy day: 400 more people, and one keen volunteer among them who has answered (or skipped) everything.
+  // Everyone has seen the known-answer questions; other questions close after two or three answers.
   const nTasks = sql('SELECT COUNT(*) n FROM tasks')[0].n;
   sql(`WITH RECURSIVE u(id) AS (SELECT 100000 UNION ALL SELECT id + 1 FROM u WHERE id < 100399)
        INSERT INTO users (id, answers) SELECT id, ${nTasks} FROM u`);
-  // Everyone has seen the known-answer questions; the keen one has answered (or skipped) everything else too. Other
-  // questions stay as they are: they close after two or three answers.
   sql(`INSERT INTO answers (task_id, user_id, answer, answered_at) SELECT t.id, u.id, 'x', 0 FROM tasks t, users u
        WHERE u.id >= 100000 AND (t.known_answer IS NOT NULL OR u.id = 100000)`);
   sql(`UPDATE users SET credits_name = 'n' || id WHERE id BETWEEN 100000 AND 100299`);
-  const padded = sql('SELECT COUNT(*) n FROM answers')[0].n;
   sql(`UPDATE answers SET answer = '' WHERE user_id = 100000 AND task_id = (SELECT MIN(task_id) FROM answers WHERE user_id = 100000)`);
-  sql('DELETE FROM site_cache');
-  const busyFrom = devLog.length;
+  sql('ANALYZE');   // so the planner sees tables of this size, as it will on the real database
+  sql(`DELETE FROM site_cache`);
   await (await fetch(BASE + '/api/progress')).json();
   for (const who of [100000, 51]) {
     await say(who, '/next'); c = take();
@@ -447,25 +439,20 @@ try {
     if (q) await press(who, q.body.reply_markup.inline_keyboard[0][0].callback_data);
     await say(who, '/me');
   }
+  await admin('/admin/daily');
   take();
-  ok(padded > nTasks, `the database now holds ${padded} answers, ${nTasks} of them from one person`);
-  await new Promise(r => setTimeout(r, 500));   // let the last log lines arrive
-  const reads = [...devLog.matchAll(/reads: (\S+) (\d+) rows/g)].map(m => ({ what: m[1], rows: Number(m[2]) }));
-  const most = new Map<string, number>();
-  for (const r of reads) most.set(r.what, Math.max(most.get(r.what) ?? 0, r.rows));
-  console.log('      most rows read in one request:', JSON.stringify(Object.fromEntries(most)));
-  const writes = [...devLog.matchAll(/reads: (\S+) \d+ rows, \d+ queries, (\d+) written/g)].map(m => Number(m[2]));
-  console.log('      rows written per request: most', Math.max(...writes), 'average', (writes.reduce((a, b) => a + b, 0) / writes.length).toFixed(1),
-    'counts', JSON.stringify(Object.fromEntries([...new Set(writes)].sort((a, b) => a - b).map(w => [w, writes.filter(x => x === w).length]))));
-  const busy = [...devLog.slice(busyFrom).matchAll(/reads: (\S+) (\d+) rows/g)].map(m => `${m[1]} ${m[2]}`);
-  console.log('      on the busy day:', busy.join(', '));
-  ok(reads.length > 50 && reads.some(r => r.rows > 0), 'every request reports the rows it read');
-  ok(!devLog.includes('OVER WRITE BUDGET'), `no request writes more than its budget: ${devLog.match(/OVER WRITE BUDGET.*/)?.[0] ?? ''}`);
-  ok(!devLog.includes('OVER READ BUDGET'), `no request reads more than the budget: ${devLog.match(/OVER READ BUDGET.*/)?.[0] ?? ''}`);
+  await new Promise(r => setTimeout(r, 300));   // let the last log lines arrive
+  ok(sql('SELECT COUNT(*) n FROM answers')[0].n > nTasks, 'the database now holds a busy day');
+  const bad = devLog.match(/BAD PLAN.*/g) ?? [];
+  ok(bad.length === 0, `no query reads a whole big table, counts one, or sorts one${bad.length ? ':\n' + bad.join('\n') : ''}`);
+  const slow = devLog.match(/SLOW QUERY.*/g) ?? [];
+  ok(slow.length === 0, `no query is slow${slow.length ? ':\n' + slow.join('\n') : ''}`);
 
   console.log(`\nall ${checks} checks passed`);
 } catch (e) {
-  console.log(devLog.split('\n').filter(l => /ERROR|Error|✘/.test(l)).slice(-20).join('\n'));
+  await new Promise(r => setTimeout(r, 500));
+  writeFileSync(join(process.env.SIM_LOG_DIR ?? tmpdir(), 'komak-sim-server.log'), devLog);
+  console.log(devLog.split('\n').filter(l => /ERROR|Error|BAD PLAN|SLOW/.test(l)).slice(-20).join('\n'));
   console.error('\nFAILED:', e);
   process.exitCode = 1;
 } finally {

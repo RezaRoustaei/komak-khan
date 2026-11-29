@@ -93,18 +93,7 @@ export const T = {
   contactToUs: (id: number, text?: string) => `✉️ پیام تازه #u${id}\nبرای پاسخ، همین پیام را ریپلای کنید.${text ? '\n\n' + text : ''}`,
   contactReply: (text: string) => `پاسخ کمک‌خوان:\n\n${text}`,
   contactReplied: 'فرستاده شد.',
-  /** When D1's free daily allowance is used up: nothing can be saved until it restarts at 00:00 UTC. */
-  resting: 'کمک‌خوان امروز به سقف کارش رسیده و این پیام ثبت نشد. ساعت ۳:۳۰ بامداد به وقت تهران دوباره سر کار است؛ ممنون که صبر می‌کنید.',
   oops: 'مشکلی پیش آمد و این پیام انجام نشد. کمی بعد دوباره امتحان کنید.',
-  /** To a maintainer, from the usage watcher and /usage. */
-  usage: (u: { read: number; written: number; readPct: number; writtenPct: number }) => [
-    `خواندن امروز: ${fa(u.read)} ردیف از ۵ میلیون (${fa(u.readPct)}٪)`,
-    `نوشتن امروز: ${fa(u.written)} ردیف از ۱۰۰ هزار (${fa(u.writtenPct)}٪)`,
-    'از ساعت ۳:۳۰ بامداد تهران (۰۰:۰۰ UTC) از نو.',
-  ].join('\n'),
-  usageWarning: (u: { read: number; written: number; readPct: number; writtenPct: number }) =>
-    `⚠️ مصرف پایگاه داده به ${fa(Math.max(u.readPct, u.writtenPct))}٪ سهم رایگان امروز رسید.\n\n${T.usage(u)}`,
-  usageUnknown: 'شمار مصرف در دسترس نیست: CF_API_TOKEN و CF_ACCOUNT_ID را ببینید (DEPLOY.md).',
 };
 
 /** The bot's command menu in Telegram. */

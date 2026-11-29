@@ -1,6 +1,6 @@
 // Exports a project's lines from the bot's database.
 //
-//   node export/export.ts sur-esrafil [--remote]      (--remote reads the live D1; default is the local one)
+//   node export/export.ts sur-esrafil [--remote]      (--remote reads the live database; default is the local one)
 //
 // Writes to $KOMAK_DATA/export/<project>/:
 //   text/<page>.txt         the best text of each page: agreed lines, and machine text for lines not yet checked
@@ -13,11 +13,10 @@
 // Held-out (test) lines are only ever written to test.jsonl and images/test/; the script stops if one would reach
 // the training files. Files are written whole and renamed into place; images already there are skipped.
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dataDir } from '../shared/env.ts';
+import { dataDir, env } from '../shared/env.ts';
 import { loadBook, lineImage, splitOf } from '../import/book.ts';
 
 const BOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bot');
@@ -28,10 +27,22 @@ export interface ExportLine {
   machines_agreed: number; readings: string | null;
 }
 
-export function query<T>(sql: string, remote: boolean): T[] {
-  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'komak-khan', remote ? '--remote' : '--local', '--json', '--command', sql],
-    { cwd: BOT, maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
-  return JSON.parse(out)[0].results as T[];
+/**
+ * Rows from the live database (--remote: the bot's read-only admin route, at KOMAK_BOT_URL) or the local one (the
+ * file a local `npm run dev` in bot/ keeps, in DATA_DIR or bot/.data).
+ */
+export async function query<T>(sql: string, remote: boolean): Promise<T[]> {
+  if (remote) {
+    const res = await fetch(`${env('KOMAK_BOT_URL').replace(/\/$/, '')}/admin/query`,
+      { method: 'POST', headers: { 'x-admin-secret': env('ADMIN_SECRET') }, body: sql });
+    if (!res.ok) throw new Error(`query failed: ${res.status} ${await res.text()}`);
+    return await res.json() as T[];
+  }
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = join(process.env.DATA_DIR || join(BOT, '.data'), 'komak-khan.sqlite');
+  if (!existsSync(file)) throw new Error(`no local database at ${file}`);
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return db.prepare(sql).all() as T[]; } finally { db.close(); }
 }
 
 export function writeAtomic(file: string, content: string | Buffer) {
@@ -50,13 +61,13 @@ export function splitForKhana(lines: ExportLine[]): { train: ExportLine[]; test:
 }
 
 export async function exportProject(project: string, remote: boolean): Promise<Record<string, number>> {
-  const lines = query<ExportLine>(`SELECT p.ref AS page, p.part, p.part_page, p.label_fa AS page_label, p.split,
+  const lines = await query<ExportLine>(`SELECT p.ref AS page, p.part, p.part_page, p.label_fa AS page_label, p.split,
       l.ref, l.status, l.level, l.suggested, l.final_text,
       (l.status = 'done' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id)) AS machines_agreed,
       (SELECT json_group_object(r.reader, r.text) FROM readings r WHERE r.line_id = l.id) AS readings
     FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = '${project.replace(/'/g, "''")}'
     ORDER BY p.sort, l.sort`, remote);
-  const disputed = query<{ ref: string; choices: string; answers: string }>(`SELECT t.ref, t.choices,
+  const disputed = await query<{ ref: string; choices: string; answers: string }>(`SELECT t.ref, t.choices,
       (SELECT json_group_array(a.answer) FROM answers a WHERE a.task_id = t.id AND a.answer <> '') AS answers
     FROM tasks t JOIN lines l ON l.id = t.line_id JOIN pages p ON p.id = l.page_id
     WHERE p.project_id = '${project.replace(/'/g, "''")}' AND t.status = 'disputed' ORDER BY t.id`, remote);

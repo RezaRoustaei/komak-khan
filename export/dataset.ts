@@ -57,7 +57,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
   writeAtomic(unfinished, 'this version is still being written\n');
 
   const q = id.replace(/'/g, "''");
-  const lines = query<DatasetLine>(`SELECT p.ref AS page, p.part, p.part_page, p.label_fa AS page_label, p.split,
+  const lines = await query<DatasetLine>(`SELECT p.ref AS page, p.part, p.part_page, p.label_fa AS page_label, p.split,
       l.ref, l.status, l.level, l.suggested, l.final_text,
       (l.status = 'done' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id)) AS machines_agreed,
       (SELECT json_group_object(r.reader, r.text) FROM readings r WHERE r.line_id = l.id) AS readings,
@@ -65,9 +65,9 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
          WHERE t.line_id = l.id AND a.answer <> '') AS people
     FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = '${q}' ORDER BY p.sort, l.sort`, opts.remote);
   // Names only, of people who answered in this book, most answers first.
-  const names = query<{ name: string }>(`SELECT u.credits_name AS name FROM users u WHERE u.credits_name IS NOT NULL
+  const names = await query<{ name: string }>(`SELECT u.credits_name AS name FROM users u WHERE u.credits_name IS NOT NULL
       AND EXISTS (SELECT 1 FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.user_id = u.id AND t.project_id = '${q}' AND a.answer <> '')
-      ORDER BY (SELECT COUNT(*) FROM answers a WHERE a.user_id = u.id AND a.answer <> '') DESC`, opts.remote);
+      ORDER BY u.answers DESC`, opts.remote);
 
   const { train, test } = splitForKhana(lines);
   const { images, sourceSplit } = await lineImages(id, new Set([...train, ...test].map(l => l.ref)));

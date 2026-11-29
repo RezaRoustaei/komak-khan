@@ -187,7 +187,7 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     rows read for the next one), the site counted every person per book, and the credits counted every named
     person's answers. On the free plan's 5 million reads a day, a few keen volunteers alone could stop the bot.
     `/admin/recount` rebuilds these too. Every request now reads a handful of rows, whatever the size of the crowd.
-61. **Every request is held to a read budget** (`bot/src/metered.ts`): the Worker counts the rows each request reads
+61. **Every request is held to a read budget** (on D1; on Railway it became the plan check of decision 63): the Worker counts the rows each request reads
     and logs it; over 200 rows (1,500 for the site's numbers, worked out at most every ten minutes) it logs
     `OVER READ BUDGET` with the heaviest query. The simulation fails on that line, after first filling the database
     with 400 more people and one volunteer who has answered every question, so a query whose cost grows with the
@@ -198,7 +198,7 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     (Railway) was considered and not built: a second copy of the numbers that can drift, and one more thing that can
     go down, for no fewer reads than keeping the counts in D1 as answers arrive. Writes are held to 40 rows a request
     the same way.
-62. **The bot stays on the free plan and watches its own allowance**: the owner chose not to pay for Workers. D1
+62. **The bot stays on the free plan and watches its own allowance** (replaced the same day by decision 63): the owner chose not to pay for Workers. D1
     allows 5 million rows read and 100,000 written a day; writes bind first, at about ten rows an answer, so about
     10,000 answers a day (Sur-e Esrafil needs some 60,000 in all). The cron asks Cloudflare's analytics API (not D1,
     so it costs nothing and works when D1 is out) every quarter hour and tells the maintainers on Telegram once at
@@ -206,6 +206,20 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     numbers. Its token may only read analytics. When D1 fails, the bot still answers: past the allowance it says it
     is resting until 3:30 Tehran time, otherwise that something went wrong; the site's numbers return a 503 that
     the page already handles. The answer given at that moment is lost, and the person is told.
+63. **The bot moved to Railway, all of it** (2026-11-29): the owner already pays for Railway and did not want a
+    second bill, nor a bot that stops when a free daily allowance runs out. One Node server (`bot/server.ts`, no
+    packages: Node runs the TypeScript and has SQLite built in) with the database as one SQLite file and the line
+    images as files, both on the service's volume. SQLite, not Postgres: D1 was SQLite, so every query, migration
+    and test carried over unchanged behind a small layer with D1's interface (`bot/src/sqlite.ts`); for one server
+    and tens of thousands of rows it is the faster and simpler choice. One replica, since the file is on one
+    volume; a deploy is a few seconds' restart, and Telegram holds updates meanwhile. Without row limits the bot
+    is still held to reading little: each query's plan is checked the first time it runs, and a full scan, count
+    or sort of a big table is logged as `BAD PLAN` (the simulation fails on it, after padding the database with a
+    busy day; a unit test proves the check catches today's mistakes); slow queries are logged too. The usage
+    watcher went with D1. The server backs up the database every night to the volume (seven kept), Railway's
+    volume backups keep copies off it, and `/admin/restore` takes a backup or an SQL dump. Hand SQL goes through
+    `tools/sql.ts` (reads on a read-only connection). The data came over from D1 with wrangler's export, with
+    Telegram's webhook removed for the minutes in between so no update was dropped.
 
 ## For your review
 

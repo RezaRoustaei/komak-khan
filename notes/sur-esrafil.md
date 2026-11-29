@@ -35,7 +35,7 @@ These three issues (scan pages 53-60, 141-148 and 253-260; 1,667 lines) are Khan
 - Published only line by line, as question images; never as whole pages or as a whole.
 - Takedown contact: the pinned issue https://github.com/RezaRoustaei/komak-khan/issues/1 (text in
   `notes/takedown-issue.md`), in `book.json`. A takedown removes
-  the images (R2) and questions; the project row stays, marked `taken_down`.
+  the images (on the server) and questions; the project row stays, marked `taken_down`.
 
 ## Opening
 

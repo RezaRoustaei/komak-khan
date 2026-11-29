@@ -29,8 +29,12 @@ export interface Button { text: string; callback_data: string }
 export type Keyboard = Button[][];
 
 export class TelegramError extends Error {
-  constructor(readonly code: number, readonly description: string) {
+  readonly code: number;
+  readonly description: string;
+  constructor(code: number, description: string) {
     super(`Telegram ${code}: ${description}`);
+    this.code = code;
+    this.description = description;
   }
   /** 403 means the person blocked the bot or never started it: stop writing to them. */
   get blocked(): boolean { return this.code === 403; }
@@ -38,7 +42,9 @@ export class TelegramError extends Error {
 
 export class Telegram {
   /** `api` is overridable so tests can point the bot at a fake Telegram. */
-  constructor(private token: string, private api = 'https://api.telegram.org') {}
+  private token: string;
+  private api: string;
+  constructor(token: string, api = 'https://api.telegram.org') { this.token = token; this.api = api; }
 
   async call<T = unknown>(method: string, body: Record<string, unknown> | FormData): Promise<T> {
     const isForm = body instanceof FormData;

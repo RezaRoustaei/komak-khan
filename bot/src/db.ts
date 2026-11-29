@@ -2,6 +2,7 @@
 
 import { assemble, decide, weight, type Outcome, type Part, type Vote } from './agreement.ts';
 import { cleanTyped } from '../../shared/persian.ts';
+import type { Sql } from './sqlite.ts';
 
 export interface Task {
   id: number;
@@ -47,7 +48,8 @@ export function tehranNow(now = Date.now()): { day: number; minute: number } {
 const WINDOW = 12;
 
 export class Db {
-  constructor(private db: D1Database) {}
+  private db: Sql;
+  constructor(db: Sql) { this.db = db; }
 
   user(id: number): Promise<User | null> {
     return this.db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<User>();
@@ -298,7 +300,8 @@ export class Db {
 
   /** Names people chose to give for the credits, most answers first. Never their ids. */
   async credits(): Promise<string[]> {
-    const { results } = await this.db.prepare(`SELECT u.credits_name AS name FROM users u
+    // scan ok: walks only the index of people who gave a name (users_credits), and at most 1,000 of them.
+    const { results } = await this.db.prepare(`/* scan ok: users_credits */ SELECT u.credits_name AS name FROM users u
         WHERE u.credits_name IS NOT NULL
         ORDER BY u.answers DESC LIMIT 1000`)
       .all<{ name: string }>();

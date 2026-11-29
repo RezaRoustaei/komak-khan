@@ -2,16 +2,14 @@
   "name": "komak-khan-bot",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=22.18" },
   "scripts": {
-    "dev": "wrangler dev",
-    "check": "tsc --noEmit",
-    "db:local": "wrangler d1 migrations apply komak-khan --local",
-    "db:remote": "wrangler d1 migrations apply komak-khan --remote",
-    "deploy": "wrangler deploy"
+    "start": "node --disable-warning=ExperimentalWarning server.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.ts",
+    "check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261128.1",
-    "typescript": "^5.9.3",
-    "wrangler": "^4.169.0"
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.3"
   }
 }

@@ -5,7 +5,6 @@ import { NOT_TEXT } from '../../shared/persian.ts';
 import { Db, type Task, type User } from './db.ts';
 import { Telegram, type CallbackQuery, type Keyboard, type Message, type Update } from './telegram.ts';
 import type { Env } from './index.ts';
-import { usage } from './usage.ts';
 
 const MILESTONES = new Set([10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]);
 const DAILY_COUNTS = [3, 5, 10, 20];
@@ -18,10 +17,13 @@ export class Bot {
   readonly db: Db;
   private maintainers: Set<number>;
 
-  constructor(private env: Env) {
+  private env: Env;
+
+  constructor(env: Env) {
+    this.env = env;
     this.tg = new Telegram(env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_API || undefined);
     this.db = new Db(env.DB);
-    // Maintainer ids are a secret, not in wrangler.toml: they are people's Telegram ids.
+    // Maintainer ids are a secret, set on the host, not in the repository: they are people's Telegram ids.
     this.maintainers = new Set((env.MAINTAINER_IDS ?? '').split(/[\s,]+/).filter(Boolean).map(Number));
   }
 
@@ -101,13 +103,6 @@ export class Bot {
       }
       case '/name': return this.setName(chatId, arg);
       case '/help': await this.tg.send(chatId, T.help); return;
-      case '/usage': {
-        // Maintainers only, and not in the menu: today's use of the free database allowance.
-        if (!this.maintainers.has(chatId)) { await this.tg.send(chatId, T.unknown); return; }
-        const u = await usage(this.env);
-        await this.tg.send(chatId, u ? T.usage(u) : T.usageUnknown);
-        return;
-      }
       default: await this.tg.send(chatId, T.unknown); return;
     }
   }
@@ -350,12 +345,13 @@ export class Bot {
   }
 
   /** Registers the webhook and the command menu with Telegram. */
-  async setup(origin: string): Promise<unknown> {
+  /** Points Telegram at this server. `keepPending` delivers what arrived while no server took updates (a move). */
+  async setup(origin: string, keepPending = false): Promise<unknown> {
     const hook = await this.tg.call('setWebhook', {
       url: `${origin}/telegram`,
       secret_token: this.env.TELEGRAM_WEBHOOK_SECRET,
       allowed_updates: ['message', 'callback_query', 'my_chat_member'],
-      drop_pending_updates: true,
+      drop_pending_updates: !keepPending,
     });
     const commands = await this.tg.call('setMyCommands', { commands: COMMANDS });
     return { hook, commands };

@@ -1,15 +1,15 @@
-// The /daily sender, run by the Cron Trigger every quarter hour.
+// The /daily sender, run by the server every quarter hour.
 //
-// Each run sends to the people whose chosen time has passed today and who have not had today's batch, a few at a
-// time: a Worker run may only make a limited number of outside requests, so a big group spreads over several
-// runs, and a run that failed is made up by the next one.
+// Each run sends to the people whose chosen time has passed today and who have not had today's batch, up to PER_RUN
+// of them, so a run stays short; a bigger group spreads over the next runs, and a run that failed is made up by the
+// next one.
 
 import { Bot } from './bot.ts';
 import { T } from './text.ts';
 import { TelegramError } from './telegram.ts';
 import type { Env } from './index.ts';
 
-const PER_RUN = 11;   // about 4 Telegram/D1 calls each, plus the usage watcher's: inside the free plan's 50 per run
+const PER_RUN = 100;   // a run every quarter hour; Telegram takes about 30 messages a second from a bot
 
 export async function sendDaily(env: Env): Promise<number> {
   const bot = new Bot(env);

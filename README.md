@@ -7,7 +7,7 @@ test data for the Persian OCR model Khana.
 
 First project: the newspaper Sur-e Esrafil (1907-09).
 
-- `bot/`: Cloudflare Worker (Telegram webhook, D1 database, R2 images, landing page)
+- `bot/`: the server, on Railway (Telegram webhook, SQLite database and images on its volume, landing page)
 - `import/`: turns line images and machine readings into questions
 - `export/`: agreed text and labelled line images out
 - `DEPLOY.md`: how to run it

@@ -41,15 +41,18 @@ first; other maintainers may run their own OCR projects later.
 
 ## Build
 
-- Bot on Cloudflare Workers (webhook), database in Cloudflare D1, line images in R2; Telegram caches each photo after
-  the first send by its `file_id`.
-- `bot/`: the Worker: webhook handler (questions, answers, `/start`, `/next`, `/daily`, `/projects`, `/me`, `/name`),
-  the `/daily` cron, admin routes, `/api/progress`, and the site; `bot/migrations/` is the D1 schema
+- Bot on Railway: one Node server (webhook), the database in one SQLite file and the line images as files, both on
+  the service's volume; Telegram caches each photo after the first send by its `file_id`. No query may read a whole
+  big table, count or sort one on a request (the plan check in `bot/src/sqlite.ts`; DECISIONS 60, 61, 63).
+- `bot/`: `server.ts` (HTTP, the site, the `/daily` timer, nightly backups) and `src/`: webhook handler (questions,
+  answers, `/start`, `/next`, `/daily`, `/projects`, `/me`, `/name`), admin routes, `/api/progress`;
+  `bot/migrations/` is the schema
 - `import/`: turns a book folder (`$KOMAK_DATA/books/<id>/`, format in README.md) into questions (`build.ts`,
   `upload.ts`); `import/prepare/` converts raw data into book folders
 - `export/`: agreed lines out, as text and as training/test data for Khana
-- `site/`: the landing page and progress, served by the same Worker
+- `site/`: the landing page and progress, served by the same server
 - `shared/`: Persian text rules used by all three
+- `tools/sql.ts`: SQL against the live database
 - `DEPLOY.md`: going live and day-to-day operations; `DECISIONS.md`: choices made on the owner's behalf
 - Tests: `npm test` (unit), `npm run simulate` (whole bot against a fake Telegram)
 - `notes/<project>.md`: each project's data notes (held-out parts, rights, takedown contact, readers); read before

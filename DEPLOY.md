@@ -1,15 +1,20 @@
 # Going live
 
-Everything below runs from the repository root unless it says `cd bot`. Secrets are typed into `wrangler secret
-put` prompts or `.env`, never into chat or a committed file.
+Everything below runs from the repository root. Secrets are typed into prompts or `.env`, never into chat or a
+committed file.
+
+The bot is one Node server on Railway (decision 63): it answers Telegram, serves the site, runs `/daily` every
+quarter hour, and keeps the database (one SQLite file) and the line images on the service's volume at `/data`.
 
 ## 0. Once: tools
 
 ```sh
 npm install                 # import/export scripts (sharp)
-cd bot && npm install       # wrangler, TypeScript
-npx wrangler login          # opens the browser for the Cloudflare account
+cd bot && npm install       # TypeScript, for `npm run check`; the server itself needs no packages
+railway login               # opens the browser for the Railway account
 ```
+
+Node 22.18 or later runs the TypeScript as it is.
 
 ## 1. Telegram
 
@@ -18,69 +23,66 @@ npx wrangler login          # opens the browser for the Cloudflare account
 3. `/setdescription` and `/setabouttext`: a line in Persian, e.g. «با چند ضربه به خواندن دوبارهٔ روزنامه‌های قدیمی
    فارسی کمک کنید.»
 4. `/setuserpic` if there is a picture.
-5. Put the username in `site/index.html` (`BOT_USERNAME`, now `PLACEHOLDER_bot`).
+5. Put the username in `site/index.html` (`BOT_USERNAME`).
 
-## 2. Cloudflare: database and image bucket
+## 2. Railway: project, service, volume
 
 ```sh
-cd bot
-npx wrangler d1 create komak-khan               # copy the printed database_id into wrangler.toml
-npx wrangler r2 bucket create komak-khan-images   # first enable R2 in the dashboard (R2 Object Storage)
-npm run db:remote                                # creates the tables
+railway init --name komak-khan                   # links this folder to the new project
+railway add --service bot
+railway volume --service bot add --mount-path /data
+railway domain --service bot                     # prints https://bot-….up.railway.app
 ```
+
+In the service's settings (dashboard, or `update-service` in Railway's MCP): healthcheck path `/healthz`, restart
+policy "always". The build is the repository's `Dockerfile`; the service runs a single replica, because the
+database is a file on its volume.
 
 ## 3. Secrets
 
 ```sh
-cd bot
-npx wrangler secret put TELEGRAM_BOT_TOKEN       # from BotFather
-openssl rand -hex 32                             # run twice: one value for each of the next two
-npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
-npx wrangler secret put ADMIN_SECRET             # also put this one in the repository's .env as ADMIN_SECRET
-npx wrangler secret put MAINTAINER_IDS           # your numeric Telegram id (and trusted friends'), comma-separated
-npx wrangler secret put CF_ACCOUNT_ID            # the account id: `npx wrangler whoami`
-npx wrangler secret put CF_API_TOKEN             # for the usage watcher, see below
+openssl rand -hex 32 | railway variables --service bot --set-from-stdin TELEGRAM_WEBHOOK_SECRET --skip-deploys
+railway variables --service bot --set-from-stdin TELEGRAM_BOT_TOKEN --skip-deploys   # paste the token, then Ctrl-D
+railway variables --service bot --set-from-stdin ADMIN_SECRET --skip-deploys         # the same value as in .env
+railway variables --service bot --set-from-stdin MAINTAINER_IDS --skip-deploys       # your numeric Telegram id(s)
 ```
 
-The usage watcher (decision 62) needs a token that can only read analytics: Cloudflare dashboard → My Profile → API
-Tokens → Create Token → Custom token, with one permission, **Account · Account Analytics · Read**, for this account.
-Nothing else. Check it after deploying with `curl -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/usage`.
-
-A numeric Telegram id can be found by forwarding one of your messages to a bot such as @userinfobot.
+A numeric Telegram id can be found by forwarding one of your messages to a bot such as @userinfobot. Generate
+`ADMIN_SECRET` with `openssl rand -hex 32` and put it in `.env` too.
 
 ## 4. Deploy and connect
 
 ```sh
-cd bot && npx wrangler deploy                    # prints https://komak-khan.<account>.workers.dev
-```
-
-Domain: in the Cloudflare dashboard, add the domain (Cloudflare becomes its DNS), then Workers & Pages →
-komak-khan → Settings → Domains & Routes → Add → Custom domain. Then point Telegram at it:
-
-```sh
+railway up --service bot --detach -m "what changed"
+railway deployment list --service bot            # wait for SUCCESS
 curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/setup
 ```
 
-That registers the webhook (with the webhook secret) and the command menu.
+The last line registers the webhook (with the webhook secret) and the command menu. A deploy restarts the server:
+for the few seconds it takes, Telegram holds the updates and delivers them after. Migrations in `bot/migrations/`
+are applied at start-up, each once.
 
-## 5. Load Sur-e Esrafil
+A custom domain: Railway dashboard → the service → Settings → Networking → Custom domain, then the DNS record it
+names, then `/admin/setup` again at the new address.
+
+## 5. Load a book
 
 Set `KOMAK_BOT_URL=https://<domain>` and `ADMIN_SECRET` in `.env` (`KOMAK_DATA` is already there). The book folder
-is `$KOMAK_DATA/books/sur-esrafil/` (format: README.md, "Book folders"); fill in `takedown_contact` in its
-`book.json` first. Without it the import refuses.
+is `$KOMAK_DATA/books/<book>/` (format: README.md, "Book folders"); fill in `takedown_contact` in its `book.json`
+first. Without it the import refuses.
 
 ```sh
 node import/build.ts sur-esrafil --check         # ready? how many questions?
 node import/build.ts sur-esrafil                 # question images + import.sql (resumes if stopped; ~25,000 images)
-node import/upload.ts sur-esrafil                # images to R2 (resumes if stopped)
-cd bot && npx wrangler d1 execute komak-khan --remote --file "$KOMAK_DATA/build/sur-esrafil/import.sql"
+node import/upload.ts sur-esrafil                # images to the server (resumes if stopped; ~15 minutes)
+node tools/sql.ts --file "$KOMAK_DATA/build/sur-esrafil/import.sql"
 ```
 
 The project is imported as `draft`, with the parts listed in `book.json`'s `open_parts` open (for Sur-e
 Esrafil: the held-out issues 6, 17, 31) and every other issue closed. To open the book:
 
 ```sh
-cd bot && npx wrangler d1 execute komak-khan --remote --command "UPDATE projects SET status = 'open' WHERE id = 'sur-esrafil'"
+node tools/sql.ts "UPDATE projects SET status = 'open' WHERE id = 'sur-esrafil'"
 ```
 
 To rebuild the book folder from the raw readings (only if those change): `node import/prepare/sur-esrafil.ts`.
@@ -89,10 +91,12 @@ To rebuild the book folder from the raw readings (only if those change): `node i
 
 - Open the domain: the landing page shows progress with the date.
 - In Telegram: `/start`, choose the book, answer a few questions, `/me`, `/daily`.
-- `npx wrangler tail` (in `bot/`) shows the bot's logs live.
+- `railway logs --service bot` shows the server's log.
 
 ## Day to day
 
+- **SQL** on the live database: `node tools/sql.ts "<sql>"`. A `SELECT` goes through a read-only connection; anything
+  else runs in one transaction. After a hand edit of tasks or lines, rebuild the counts (below).
 - **Export** (text and Khana data): `node export/export.ts sur-esrafil --remote` → `$KOMAK_DATA/export/sur-esrafil/`.
 - **Open the next issue** (or close one): questions come from open issues only, earliest open issue first.
 
@@ -104,44 +108,49 @@ To rebuild the book folder from the raw readings (only if those change): `node i
 - **Open dataset**: `node export/dataset.ts sur-esrafil --remote` → `$KOMAK_DATA/dataset/sur-esrafil/<date>/`, with
   its card, CC0 licence, `train/` and `test/` (evaluation only). Needs `dataset-card.md` in the book folder. A
   finished version is never rewritten; give `--version` to name another.
-- **After any hand edit** of tasks or lines (a patch, a takedown), rebuild the progress counts:
-  `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount`. It reads every line and question
-  once (~100,000 rows of the 5 million a day), so not in a loop.
-- **Database changes** go in `bot/migrations/`; apply with `cd bot && npm run db:remote` before deploying the code that
-  needs them. `0004` adds each person's answer total, each book's number of people and the credits index; the
-  migration fills them in, and `/admin/recount` rebuilds them along with the parts' counts.
-- **The free plan's daily allowance**: D1 allows 5 million rows read and 100,000 rows written a day, from 00:00 UTC
-  (01:00 Berlin in winter, 02:00 in summer). Over either, every query fails until then: the bot answers people
-  that it is resting until 3:30 Tehran time, and the site shows no numbers. Writes are the tighter one: an answer
-  writes about ten rows, so about 10,000 answers a day. The bot warns maintainers on Telegram at 50%, 80%, 95% and
-  100%; `/usage` in the bot (maintainers only) shows today's numbers. `npx wrangler d1 info komak-khan` shows the last 24 hours; `npx wrangler d1 insights
-  komak-khan --timePeriod 1d --sort-by reads` the heaviest queries. In the Worker's logs (`npx wrangler tail`), each
-  request says what it read and wrote, and `OVER READ BUDGET` (with the query) or `OVER WRITE BUDGET` marks one that
-  should not be that costly (decision 61).
+- **After any hand edit** of tasks or lines (a patch, a takedown), rebuild the kept counts:
+  `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount`. It reads every line, question
+  and answer once.
+- **Database changes** go in `bot/migrations/` as the next numbered file; the server applies it at start-up, in one
+  transaction, and records it in `d1_migrations` (the name comes from the D1 days and is kept so the history is one).
+- **Backups**: every night at 00:00 UTC the server writes `/data/backups/komak-khan-<date>.sqlite` and keeps the
+  last seven. Railway's volume backups (service → Volume → Backups) keep copies off the volume; turn on a daily
+  schedule there. To keep one yourself: `curl -H "x-admin-secret: <ADMIN_SECRET>" -o komak-khan.sqlite
+  https://<domain>/admin/backup` (outside the repository: it holds people's ids and answers).
+- **Going back to a backup**: `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" --data-binary @komak-khan.sqlite
+  "https://<domain>/admin/restore?really=1"`. It also takes an SQL dump. The database as it was is kept in
+  `/data/backups/before-restore-<time>.sqlite`.
+- **Reads**: every query's plan is checked the first time it runs; one that reads a whole big table, counts or sorts
+  one is logged as `BAD PLAN`, and one slower than 50 ms as `SLOW QUERY` (decisions 60, 61). Look for them in
+  `railway logs --service bot`; the simulation fails on either. A query that must read everything (the admin
+  recount) says so with `/* scan ok: … */`.
 - **Messages from people** (`/contact`, the site's "پیام به ما") arrive in your Telegram chat with the bot as
   «✉️ پیام تازه #u…». Reply to that message (Telegram's Reply) and the bot sends your answer to them. When the command
   menu changes (a new command), run `/admin/setup` again (section 4).
 - **Disputed questions** come to maintainers first in the bot; the export also lists them.
-- **Pause** a project: `UPDATE projects SET status = 'paused' WHERE id = '…'` (it disappears from the bot).
+- **Pause** a project: `node tools/sql.ts "UPDATE projects SET status = 'paused' WHERE id = '…'"` (it disappears
+  from the bot).
 - **Takedown** of a book: remove its images, then its questions and answers, and keep the project row as the record:
 
   ```sh
   curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/takedown/<project>
-  cd bot && npx wrangler d1 execute komak-khan --remote --command "
+  node tools/sql.ts "
     UPDATE users SET awaiting_task = NULL WHERE awaiting_task IN (SELECT id FROM tasks WHERE project_id = '<project>');
     DELETE FROM answers WHERE task_id IN (SELECT id FROM tasks WHERE project_id = '<project>');
     DELETE FROM tasks WHERE project_id = '<project>';
     UPDATE projects SET status = 'taken_down' WHERE id = '<project>';"
+  curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount
   ```
 
 - **Takedown requests** arrive as GitHub issues (template "Takedown request"); answer within 7 days. While one is
   looked into, close the parts it names (above) or pause the book.
-- **Tests**: `npm test` (aligner, agreement, book folders, dataset card) and `npm run simulate` (the whole bot against a fake Telegram; needs the
-  book folder in `$KOMAK_DATA/books/sur-esrafil/`; it builds its own small test books in a temporary folder).
+- **Tests**: `npm test` (aligner, agreement, book folders, dataset card, the database layer and its plan check) and
+  `npm run simulate` (the whole server against a fake Telegram, ending with a busy day; needs the book folder in
+  `$KOMAK_DATA/books/sur-esrafil/`; it builds its own small test books in a temporary folder).
 
 ## Costs
 
-Cloudflare's free plan covers a test with friends: 100,000 Worker requests a day, D1's 5 million rows read a day
-(picking a question reads a handful; a site visit one row; see DECISIONS 57; `npx wrangler d1 info komak-khan` shows the last 24 hours), 10 GB of R2 (Sur-e Esrafil's ~25,000 question images are roughly 400 MB). The
-`/daily` cron sends to 12 people per quarter hour on the free plan's limits, so about 1,150 a day; past that, the
-Workers paid plan ($5 a month) and a larger `PER_RUN` in `bot/src/daily.ts`.
+One small always-on service and a volume, on the Railway plan already paid for: usage is billed by the minute of
+CPU and memory used and by the volume's size (Sur-e Esrafil's ~25,000 question images are about 450 MB; the
+database is tens of MB). There are no per-request or per-row limits. `railway metrics --service bot --since 24h`
+shows what it uses.

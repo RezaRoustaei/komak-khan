@@ -1,4 +1,4 @@
-// Builds one book's import from its book folder: question images and an SQL file for D1.
+// Builds one book's import from its book folder: question images and an SQL file for the bot's database.
 //
 //   node import/build.ts <book id>            e.g. node import/build.ts sur-esrafil
 //   node import/build.ts <book id> --check    report what the import would make; write nothing
