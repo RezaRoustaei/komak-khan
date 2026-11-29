@@ -25,7 +25,7 @@ npx wrangler login          # opens the browser for the Cloudflare account
 ```sh
 cd bot
 npx wrangler d1 create komak-khan               # copy the printed database_id into wrangler.toml
-npx wrangler r2 bucket create komak-khan-images
+npx wrangler r2 bucket create komak-khan-images   # first enable R2 in the dashboard (R2 Object Storage)
 npm run db:remote                                # creates the tables
 ```
 

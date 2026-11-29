@@ -7,8 +7,7 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "komak-khan"
-# Placeholder until the Cloudflare account exists; replace with the id `wrangler d1 create komak-khan` prints.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "0a0cb200-96b1-468a-b5ea-e56cd53b1125"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
