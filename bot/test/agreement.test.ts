@@ -1,0 +1,36 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { decide, weight, assemble } from '../src/agreement.ts';
+
+const v = (answer: string, w = 1) => ({ answer, weight: w });
+
+test('weights: newcomers count fully, misses lower the weight', () => {
+  assert.equal(weight(0, 0), 1);
+  assert.equal(weight(10, 10), 1);
+  assert.ok(Math.abs(weight(10, 5) - 7 / 12) < 1e-9);
+});
+
+test('two matching answers settle a two-person question', () => {
+  assert.deepEqual(decide([v('a'), v('a')], 2, 3), { status: 'done', result: 'a' });
+  assert.deepEqual(decide([v('a'), v('b')], 2, 3), { status: 'open' });
+  assert.deepEqual(decide([v('a'), v('b'), v('a')], 2, 3), { status: 'done', result: 'a' });
+  assert.deepEqual(decide([v('a'), v('b'), v('c')], 2, 3), { status: 'disputed' });
+});
+
+test('one answer settles a one-person question, unless the person is unreliable', () => {
+  assert.deepEqual(decide([v('a')], 1, 2), { status: 'done', result: 'a' });
+  assert.deepEqual(decide([v('a', 0.4)], 1, 2), { status: 'open' });
+  // Two people agreeing close it at the limit even with low weights.
+  assert.deepEqual(decide([v('a', 0.4), v('a', 0.4)], 1, 2), { status: 'done', result: 'a' });
+});
+
+test('skips do not count', () => {
+  assert.deepEqual(decide([v(''), v(''), v('')], 2, 3), { status: 'open' });
+  assert.deepEqual(decide([v(''), v('a'), v('a')], 2, 3), { status: 'done', result: 'a' });
+});
+
+test('a line is assembled only when every question is settled', () => {
+  const parts = [{ t: 'سایر' }, { task: 'x' }, { t: 'ایران' }];
+  assert.equal(assemble(parts, new Map([['x', null]])), null);
+  assert.equal(assemble(parts, new Map([['x', 'بلاد']])), 'سایر بلاد ایران');
+});

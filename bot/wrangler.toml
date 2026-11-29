@@ -1,0 +1,25 @@
+# The Telegram webhook. Secrets are not here: set them with `wrangler secret put TELEGRAM_BOT_TOKEN` and
+# `wrangler secret put TELEGRAM_WEBHOOK_SECRET` (and in .dev.vars for local runs).
+name = "komak-khan"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "komak-khan"
+# Placeholder until the Cloudflare account exists; replace with the id `wrangler d1 create komak-khan` prints.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "komak-khan-images"
+
+# /daily sends: every quarter hour, the users whose chosen time falls in the last 15 minutes.
+[triggers]
+crons = ["*/15 * * * *"]
+
+# The landing page and progress page, served from the same Worker and domain.
+[assets]
+directory = "../site"
+binding = "ASSETS"

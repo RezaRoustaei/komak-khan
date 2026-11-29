@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>کمک‌خوان</title>
+<meta name="description" content="با چند ضربه در تلگرام، به خواندن دوبارهٔ روزنامه‌ها و کتاب‌های قدیمی فارسی کمک کنید.">
+<!-- No outside fonts, scripts or trackers: a visit is between the reader and this site only. -->
+<style>
+  :root {
+    --bg: #fbf8f2; --fg: #1f1b16; --muted: #6b6359; --line: #e4ddd1; --card: #ffffff;
+    --accent: #b8325e; --accent-fg: #ffffff; --bar: #ece5d9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17140f; --fg: #ede6da; --muted: #a59b8d; --line: #332d25; --card: #1f1b15;
+      --accent: #e0668f; --accent-fg: #17140f; --bar: #2c271f;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: Vazirmatn, "Vazir", Tahoma, "Noto Naskh Arabic", "Geeza Pro", system-ui, sans-serif;
+    font-size: 17px; line-height: 1.9;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 2.2rem; margin: 0 0 4px; letter-spacing: 0; }
+  h2 { font-size: 1.15rem; margin: 40px 0 8px; }
+  p { margin: 0 0 12px; }
+  .lead { font-size: 1.2rem; color: var(--muted); margin-bottom: 24px; }
+  .cta {
+    display: inline-block; background: var(--accent); color: var(--accent-fg); text-decoration: none;
+    padding: 12px 22px; border-radius: 10px; font-weight: 600;
+  }
+  .cta:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  ol.steps { padding-inline-start: 1.3em; margin: 0; list-style-type: persian; }
+  ol.steps li { margin-bottom: 6px; }
+  .project { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 12px 0; }
+  .project h3 { margin: 0 0 6px; font-size: 1.1rem; }
+  .bar { height: 10px; background: var(--bar); border-radius: 5px; overflow: hidden; margin: 8px 0; }
+  .bar > span { display: block; height: 100%; background: var(--accent); min-width: 2px; }
+  .nums { color: var(--muted); font-size: .95rem; }
+  .bar.thin { height: 6px; margin: 2px 0 8px; }
+  .small { color: var(--muted); font-size: .88rem; }
+  .credits { columns: 2 12em; column-gap: 24px; padding: 0; list-style: none; margin: 0; }
+  .credits li { break-inside: avoid; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>کمک‌خوان</h1>
+  <p class="lead">خوانا هنوز باید بهتر شود؛ بیایید «صور اسرافیل» را با هم دوباره بخوانیم.</p>
+
+  <p>ماشین‌ها روزنامه‌ها و کتاب‌های قدیمی فارسی را می‌خوانند، ولی گاهی سرِ یک کلمه شک دارند. کمک‌خوان آن سطر را در تلگرام نشانتان می‌دهد، کلمه را در کادر می‌گذارد و شما خوانش درست را انتخاب می‌کنید. هر پرسش چند ثانیه است.</p>
+
+  <p class="small" id="books-note"></p>
+  <p><a class="cta" id="bot-link" href="#">شروع در تلگرام</a></p>
+  <p class="small">بدون ثبت‌نام. فقط شناسهٔ تلگرام و پاسخ‌هایتان نگه داشته می‌شود؛ نام شما فقط اگر خودتان بخواهید در فهرست سپاس می‌آید.</p>
+
+  <h2>چطور کار می‌کند</h2>
+  <ol class="steps">
+    <li>سه خوانندهٔ ماشینی (خوانا، Gemini و Claude) هر سطر را می‌خوانند.</li>
+    <li>جایی که با هم فرق دارند، از شما می‌پرسیم: کدام درست است؟ یا اگر هیچ‌کدام، خودتان بنویسید.</li>
+    <li>وقتی دو سه نفر به یک پاسخ برسند، آن تکه خوانده شده است.</li>
+  </ol>
+
+  <h2>کار شما کجا می‌رود</h2>
+  <p>ما روزنامه‌ها و کتاب‌های قدیمی فارسی را دیجیتال می‌کنیم. هر پاسخ شما هم متن آن‌ها را برای همه آزاد می‌کند و هم داده‌ای آزاد می‌سازد تا ماشین‌ها فارسی چاپی را بهتر بخوانند. پاسخ‌ها بی‌نام و با پروانهٔ آزاد CC0 منتشر می‌شوند؛ بخشی از داده فقط برای آزمودن ماشین‌ها کنار گذاشته می‌شود.</p>
+
+  <h2>پیشرفت</h2>
+  <div id="projects"><p class="small">در حال بارگذاری…</p></div>
+  <p class="small" id="as-of"></p>
+
+  <h2>با سپاس از</h2>
+  <ul class="credits" id="credits"><li class="small">هنوز کسی نامی نداده است.</li></ul>
+
+  <footer class="small">
+    <p>کمک‌خوان کار سازندهٔ خوانا است. اگر صاحب حقی در یکی از این کتاب‌هایید و می‌خواهید برداشته شود، نشانی تماس هر کتاب کنار همان کتاب آمده است.</p>
+  </footer>
+</main>
+<script>
+  // The bot's Telegram username. PLACEHOLDER until the bot exists (see DECISIONS.md).
+  const BOT_USERNAME = 'PLACEHOLDER_bot';
+  document.getElementById('bot-link').href = 'https://t.me/' + BOT_USERNAME;
+
+  const fa = n => Number(n).toLocaleString('fa-IR');
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  fetch('/api/progress').then(r => r.json()).then(data => {
+    const box = document.getElementById('projects');
+    box.textContent = '';
+    // Say how many books there are, as the bot does: none, the only one, or several to choose from.
+    const note = document.getElementById('books-note');
+    const n = data.projects.length;
+    if (n === 0) {
+      note.textContent = 'هنوز کتابی آمادهٔ خواندن نیست؛ به‌زودی.';
+      box.append(el('p', 'small', 'هنوز کتابی باز نشده است.'));
+    } else if (n === 1) {
+      note.textContent = `فعلاً فقط یک کتاب آمادهٔ خواندن است: «${data.projects[0].title_fa}».`;
+      document.getElementById('bot-link').href = `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(data.projects[0].id)}`;
+    } else {
+      note.textContent = `${fa(n)} کتاب آمادهٔ خواندن است؛ در تلگرام یکی را انتخاب کنید، یا «فرقی نمی‌کند».`;
+    }
+    for (const p of data.projects) {
+      const card = el('div', 'project');
+      card.append(el('h3', null, p.title_fa));
+      const bar = el('div', 'bar'); const fill = el('span');
+      fill.style.width = (p.lines ? (100 * p.lines_done / p.lines) : 0).toFixed(1) + '%';
+      bar.append(fill); card.append(bar);
+      card.append(el('div', 'nums', `${fa(p.lines_done)} از ${fa(p.lines)} سطر خوانده شده`));
+      card.append(el('div', 'small',
+        `از این‌ها ${fa(p.lines_machines_agreed)} سطر را ماشین‌ها همه یکسان خوانده‌اند و بقیه را مردم. ` +
+        `${fa(p.questions_done)} از ${fa(p.questions)} پرسش بسته شده؛ ${fa(p.answers)} پاسخ از ${fa(p.people)} نفر.`));
+      // The book opens a part (an issue) at a time: each open part with its own bar.
+      if (p.parts && p.parts.length) {
+        card.append(el('div', 'small', 'شماره‌های باز:'));
+        for (const pt of p.parts) {
+          const row = el('div', 'part');
+          row.append(el('span', 'small', `${pt.label_fa}: ${fa(pt.lines_done)} از ${fa(pt.lines)} سطر`));
+          const b = el('div', 'bar thin'); const f = el('span');
+          f.style.width = (pt.lines ? (100 * pt.lines_done / pt.lines) : 0).toFixed(1) + '%';
+          b.append(f); row.append(b); card.append(row);
+        }
+      }
+      const rights = el('div', 'small');
+      rights.textContent = `${p.rights_note} — درخواست برداشتن: ${p.takedown_contact}`;
+      card.append(rights);
+      if (n > 1) {
+        const start = el('a', 'small', 'شروع با همین کتاب در تلگرام');
+        start.href = `https://t.me/${BOT_USERNAME}?start=${encodeURIComponent(p.id)}`;
+        const startRow = el('div'); startRow.append(start); card.append(startRow);
+      }
+      box.append(card);
+    }
+    const d = new Date(data.as_of);
+    document.getElementById('as-of').textContent =
+      `این اعداد مستقیم از پایگاه داده آمده‌اند، تا ${d.toLocaleString('fa-IR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Tehran' })} به وقت تهران.`;
+    if (data.credits.length) {
+      const ul = document.getElementById('credits'); ul.textContent = '';
+      for (const name of data.credits) ul.append(el('li', null, name));
+    }
+  }).catch(() => {
+    document.getElementById('projects').textContent = 'پیشرفت الان در دسترس نیست.';
+  });
+</script>
+</body>
+</html>

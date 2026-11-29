@@ -1,0 +1,269 @@
+// The bot's database queries. Kept together so what is read and written about people is visible in one file.
+
+import { assemble, decide, weight, type Outcome, type Part, type Vote } from './agreement.ts';
+import { cleanTyped } from '../../shared/persian.ts';
+
+export interface Task {
+  id: number;
+  ref: string;
+  line_id: number;
+  kind: 'word' | 'line';
+  word_from: number | null;
+  word_to: number | null;
+  image_key: string | null;
+  tg_file_id: string | null;
+  choices: string;            // JSON array
+  known_answer: string | null;
+  answers_needed: number;
+  answers_max: number;
+  status: 'open' | 'done' | 'disputed';
+  result: string | null;
+}
+
+export interface User {
+  id: number;
+  known_seen: number;
+  known_right: number;
+  project_id: string | null;
+  daily_count: number | null;
+  daily_minute: number | null;
+  batch_left: number | null;
+  daily_sent_day: number | null;
+  awaiting_task: number | null;
+  credits_name: string | null;
+}
+
+/** Minutes and day number in Tehran time (UTC+3:30; Iran has had no daylight saving since 2022). */
+export function tehranNow(now = Date.now()): { day: number; minute: number } {
+  const m = Math.floor(now / 60000) + 210;
+  return { day: Math.floor(m / 1440), minute: m % 1440 };
+}
+
+export class Db {
+  constructor(private db: D1Database) {}
+
+  user(id: number): Promise<User | null> {
+    return this.db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<User>();
+  }
+
+  /** The user row is created on the first thing worth remembering (a choice, an answer, a setting). */
+  async ensureUser(id: number): Promise<User> {
+    await this.db.prepare('INSERT OR IGNORE INTO users (id) VALUES (?)').bind(id).run();
+    return (await this.user(id))!;
+  }
+
+  setProject(userId: number, projectId: string | null) {
+    return this.db.prepare('UPDATE users SET project_id = ? WHERE id = ?').bind(projectId, userId).run();
+  }
+
+  setAwaiting(userId: number, taskId: number | null) {
+    return this.db.prepare('UPDATE users SET awaiting_task = ? WHERE id = ?').bind(taskId, userId).run();
+  }
+
+  setBatch(userId: number, left: number | null) {
+    return this.db.prepare('UPDATE users SET batch_left = ? WHERE id = ?').bind(left, userId).run();
+  }
+
+  setDailyCount(userId: number, n: number) {
+    return this.db.prepare('UPDATE users SET daily_count = ? WHERE id = ?').bind(n, userId).run();
+  }
+
+  /** If the chosen time has already passed today, the first batch comes tomorrow. */
+  setDailyMinute(userId: number, minute: number) {
+    const { day, minute: now } = tehranNow();
+    return this.db.prepare('UPDATE users SET daily_minute = ?, daily_sent_day = ? WHERE id = ?')
+      .bind(minute, minute <= now ? day : day - 1, userId).run();
+  }
+
+  stopDaily(userId: number) {
+    return this.db.prepare('UPDATE users SET daily_count = NULL, daily_minute = NULL, batch_left = NULL WHERE id = ?')
+      .bind(userId).run();
+  }
+
+  setCreditsName(userId: number, name: string | null) {
+    return this.db.prepare('UPDATE users SET credits_name = ? WHERE id = ?').bind(name, userId).run();
+  }
+
+  async answerCount(userId: number): Promise<number> {
+    const r = await this.db.prepare(`SELECT COUNT(*) AS n FROM answers WHERE user_id = ? AND answer <> ''`)
+      .bind(userId).first<{ n: number }>();
+    return r?.n ?? 0;
+  }
+
+  /** Books people can work on: open, with at least one open part. */
+  openProjects() {
+    return this.db.prepare(`SELECT id, title_fa FROM projects pr WHERE status = 'open'
+        AND EXISTS (SELECT 1 FROM parts WHERE project_id = pr.id AND open = 1) ORDER BY sort, id`)
+      .all<{ id: string; title_fa: string }>().then(r => r.results);
+  }
+
+  openProject(id: string) {
+    return this.db.prepare(`SELECT id, title_fa FROM projects pr WHERE id = ? AND status = 'open'
+        AND EXISTS (SELECT 1 FROM parts WHERE project_id = pr.id AND open = 1)`)
+      .bind(id).first<{ id: string; title_fa: string }>();
+  }
+
+  /** A book's open parts, in reading order. */
+  openParts(projectId: string): Promise<string[]> {
+    return this.db.prepare('SELECT part FROM parts WHERE project_id = ? AND open = 1 ORDER BY sort')
+      .bind(projectId).all<{ part: string }>().then(r => r.results.map(x => x.part));
+  }
+
+  /** Opens or closes a part to people. */
+  setPartOpen(projectId: string, part: string, open: boolean) {
+    return this.db.prepare('UPDATE parts SET open = ? WHERE project_id = ? AND part = ?')
+      .bind(open ? 1 : 0, projectId, part).run();
+  }
+
+  task(id: number): Promise<Task | null> {
+    return this.db.prepare('SELECT * FROM tasks WHERE id = ?').bind(id).first<Task>();
+  }
+
+  setFileId(taskId: number, fileId: string) {
+    return this.db.prepare('UPDATE tasks SET tg_file_id = ? WHERE id = ?').bind(fileId, taskId).run();
+  }
+
+  /**
+   * The next question for a person in one project, or null. Maintainers get disputed questions first. Others
+   * sometimes get a known-answer question (more often while their record is short). Otherwise the earliest open
+   * question in the book's open parts, in reading order, preferring ones others have started, so lines and pages
+   * finish one by one. Each query walks an index and stops at the first fit (see tasks_pick in the schema).
+   */
+  async nextTask(user: User, projectId: string, maintainer: boolean, rnd = Math.random()): Promise<Task | null> {
+    const notMine = 'NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.user_id = ?2)';
+    if (maintainer) {
+      const t = await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.status = 'disputed'
+          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id).first<Task>();
+      if (t) return t;
+    } else if (rnd < (user.known_seen < 5 ? 0.25 : 0.08)) {
+      // A random known-answer question: start from a random id and take the next one the person has not seen.
+      const t = await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.known_answer IS NOT NULL
+          AND t.id >= (SELECT abs(random()) % (MAX(id) + 1) FROM tasks) AND ${notMine} ORDER BY t.id LIMIT 1`)
+        .bind(projectId, user.id).first<Task>()
+        ?? await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.known_answer IS NOT NULL
+          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id).first<Task>();
+      if (t) return t;
+    }
+    // Only open parts, the earliest open part first; in each, questions others have started first, then fresh
+    // ones, both in reading order.
+    for (const part of await this.openParts(projectId)) {
+      const t = await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.part = ?3
+          AND t.status = 'open' AND t.answer_count > 0 AND t.answer_count < t.answers_max AND t.known_answer IS NULL
+          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id, part).first<Task>()
+        ?? await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.part = ?3
+          AND t.status = 'open' AND t.answer_count = 0 AND t.known_answer IS NULL
+          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id, part).first<Task>();
+      if (t) return t;
+    }
+    return null;
+  }
+
+  /**
+   * Records an answer and settles what follows from it: the person's known-answer record, the question's
+   * outcome, and the line's final text. Returns false if they had already answered this question.
+   */
+  async answer(user: User, task: Task, answer: string, typed: boolean, maintainer: boolean): Promise<boolean> {
+    const clean = typed ? cleanTyped(answer) : answer;
+    const ins = await this.db.prepare(
+      `INSERT OR IGNORE INTO answers (task_id, user_id, answer, typed, answered_at) VALUES (?, ?, ?, ?, ?)`,
+    ).bind(task.id, user.id, clean, typed ? 1 : 0, Math.floor(Date.now() / 1000)).run();
+    if (!ins.meta.changes) return false;
+    if (clean === '') return true;   // a skip only keeps the question from coming back
+    await this.db.prepare('UPDATE tasks SET answer_count = answer_count + 1 WHERE id = ?').bind(task.id).run();
+
+    // A known-answer question only scores the person; it is already settled.
+    if (task.known_answer !== null && !maintainer) {
+      const right = cleanTyped(clean) === cleanTyped(task.known_answer) ? 1 : 0;
+      await this.db.prepare('UPDATE users SET known_seen = known_seen + 1, known_right = known_right + ? WHERE id = ?')
+        .bind(right, user.id).run();
+      return true;
+    }
+
+    let outcome: Outcome;
+    if (maintainer) {
+      // A maintainer's answer settles the question and makes it a known-answer check for everyone else.
+      outcome = { status: 'done', result: clean };
+      await this.db.prepare('UPDATE tasks SET known_answer = ? WHERE id = ?').bind(clean, task.id).run();
+    } else {
+      const { results } = await this.db.prepare(
+        `SELECT a.answer, u.known_seen, u.known_right FROM answers a JOIN users u ON u.id = a.user_id WHERE a.task_id = ?`,
+      ).bind(task.id).all<{ answer: string; known_seen: number; known_right: number }>();
+      const votes: Vote[] = results.map(r => ({ answer: r.answer, weight: weight(r.known_seen, r.known_right) }));
+      outcome = decide(votes, task.answers_needed, task.answers_max);
+    }
+    if (outcome.status === 'open' || (task.status === 'done' && !maintainer)) return true;
+    await this.db.prepare('UPDATE tasks SET status = ?, result = ? WHERE id = ?')
+      .bind(outcome.status, outcome.status === 'done' ? outcome.result : null, task.id).run();
+    if (outcome.status === 'done') await this.finishLine(task.line_id);
+    return true;
+  }
+
+  /** Writes the line's final text if every question on it is settled. */
+  async finishLine(lineId: number): Promise<void> {
+    const line = await this.db.prepare('SELECT parts FROM lines WHERE id = ?').bind(lineId).first<{ parts: string }>();
+    if (!line) return;
+    const { results } = await this.db.prepare(
+      `SELECT ref, CASE WHEN status = 'done' THEN result END AS result FROM tasks WHERE line_id = ?`,
+    ).bind(lineId).all<{ ref: string; result: string | null }>();
+    const text = assemble(JSON.parse(line.parts) as Part[], new Map(results.map(r => [r.ref, r.result])));
+    if (text !== null) {
+      await this.db.prepare(`UPDATE lines SET final_text = ?, status = 'done' WHERE id = ?`).bind(text, lineId).run();
+    }
+  }
+
+  /** People whose /daily batch is due and not yet sent today, a few at a time (see daily.ts). */
+  dueForDaily(limit: number) {
+    const { day, minute } = tehranNow();
+    return this.db.prepare(`SELECT * FROM users WHERE daily_count IS NOT NULL AND daily_minute IS NOT NULL
+        AND daily_minute <= ? AND (daily_sent_day IS NULL OR daily_sent_day < ?) ORDER BY daily_minute LIMIT ?`)
+      .bind(minute, day, limit).all<User>().then(r => ({ users: r.results, day }));
+  }
+
+  markDailySent(userId: number, day: number, batch: number) {
+    return this.db.prepare('UPDATE users SET daily_sent_day = ?, batch_left = ? WHERE id = ?')
+      .bind(day, batch, userId).run();
+  }
+
+  /**
+   * Public numbers per open book and per open part, straight from the tables. A book's totals cover the whole
+   * book; each open part has its own. (Reads every line and question; the Worker caches the result.)
+   */
+  async progress() {
+    const { results: books } = await this.db.prepare(`SELECT pr.id, pr.title_fa, pr.title_en, pr.rights_note, pr.takedown_contact,
+        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pr.id) AS lines,
+        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pr.id AND l.status = 'done') AS lines_done,
+        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pr.id AND l.status = 'done'
+           AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id)) AS lines_machines_agreed,
+        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pr.id) AS questions,
+        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pr.id AND t.status = 'done') AS questions_done,
+        (SELECT COUNT(*) FROM answers a JOIN tasks t ON t.id = a.task_id WHERE t.project_id = pr.id AND a.answer <> '') AS answers,
+        (SELECT COUNT(DISTINCT a.user_id) FROM answers a JOIN tasks t ON t.id = a.task_id
+           WHERE t.project_id = pr.id AND a.answer <> '') AS people
+      FROM projects pr WHERE pr.status = 'open'
+        AND EXISTS (SELECT 1 FROM parts WHERE project_id = pr.id AND open = 1) ORDER BY pr.sort, pr.id`).all<Record<string, any>>();
+    for (const b of books) b.parts = await this.partsProgress(b.id);
+    return books;
+  }
+
+  /** Progress of each open part of a book: lines done of lines, questions settled of questions. */
+  async partsProgress(projectId: string) {
+    const { results } = await this.db.prepare(`SELECT pt.part, pt.label_fa,
+        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pt.project_id AND p.part IS pt.part) AS lines,
+        (SELECT COUNT(*) FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = pt.project_id AND p.part IS pt.part
+           AND l.status = 'done') AS lines_done,
+        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pt.project_id AND t.part = pt.part) AS questions,
+        (SELECT COUNT(*) FROM tasks t WHERE t.project_id = pt.project_id AND t.part = pt.part AND t.status = 'done') AS questions_done
+      FROM parts pt WHERE pt.project_id = ? AND pt.open = 1 ORDER BY pt.sort`).bind(projectId)
+      .all<{ part: string; label_fa: string; lines: number; lines_done: number; questions: number; questions_done: number }>();
+    return results;
+  }
+
+  /** Names people chose to give for the credits, most answers first. Never their ids. */
+  async credits(): Promise<string[]> {
+    const { results } = await this.db.prepare(`SELECT u.credits_name AS name FROM users u
+        WHERE u.credits_name IS NOT NULL
+        ORDER BY (SELECT COUNT(*) FROM answers a WHERE a.user_id = u.id AND a.answer <> '') DESC LIMIT 1000`)
+      .all<{ name: string }>();
+    return results.map(r => r.name);
+  }
+}

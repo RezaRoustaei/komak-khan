@@ -1,0 +1,156 @@
+# Decisions made on the owner's behalf
+
+Made while the owner was away (from 2026-11-28), to keep building. Each one can be changed; the place to change it
+is named. **Open** items block going live or need the owner's word.
+
+## Open: needed before going live
+
+1. **Publishing the repository**: before the first push the local history was squashed into one commit, authored
+   with the owner's GitHub noreply address, and a line naming the owner's other work was reworded (2026-11-29).
+2. **Takedown contact for Sur-e Esrafil**: to be the pinned GitHub issue once the repository exists. Until then
+   `takedown_contact` is empty and the import refuses the book. The issue template is in
+   `.github/ISSUE_TEMPLATE/takedown.yml`, the pinned issue's text in `notes/takedown-issue.md`.
+3. **Bot token, Cloudflare account, domain.** See `DEPLOY.md`.
+
+Settled by the owner (2026-11-29): the rights note (in `book.json`); spacing-only questions off; one person
+checks where two machines agree; known answers from maintainers; «خوانا»; the launch line; Tehran time for /daily.
+
+## Data kept
+
+4. **Answer times are stored** (`answers.answered_at`, to the second). Not on CLAUDE.md's list, but needed to
+   learn how long people stay and what brings them back. Could be cut to the day, or dropped.
+5. **Blocking the bot stops `/daily` but keeps the person's answers**, since they are already part of agreed text.
+   "Dropped" could instead mean deleting the user row (answers would then need to lose their user id).
+6. **A `/daily` batch counter** (`users.batch_left`) is kept with the daily setting, so a batch stops at N.
+
+## How questions are made (import)
+
+7. **Who decides what needs people.** Per doubtful piece of a line (`import/build.ts`, `answersFor`):
+   all readers agree → no question; only marks differ → 1 person; all but one reader agree → 1 person confirms or
+   overrules; no majority → 2 of up to 3 (the book's setting); one reader only → 2 of up to 3; nobody could read
+   it → typed, 2 of up to 4. Spacing-only differences are settled by the majority (`ask_spacing: false`, the
+   owner's choice) where one spacing has a majority; a tie is asked, of one person. For the whole paper with
+   three readers (2026-11-29): 25,819 questions from 20,199 lines (2,515 lines need none): 21,935 for one person,
+   3,372 for two, 512 where only one reader could read the word.
+8. **Neighbouring doubtful words are one question**, boxed together.
+9. **Whole-line questions** when a doubtful piece is over 4 words or doubtful pieces cover over 60% of the line
+   (330 questions). Long lines are shown cut in two at a word gap and stacked, because Telegram shrinks or refuses
+   very wide photos.
+10. **Choices are shuffled** (fixed per question), not "most machines first", so that tapping the top button is not
+    a shortcut that known-answer checks would miss.
+11. **Box placement:** words are matched to clusters of ink on the line (allowing for ornaments at the ends), not
+    just placed by character share. 12 random questions all boxed the right word; some boxes include a neighbour's
+    edge or an ornament.
+12. **Question image:** the boxed word with about five line-heights of context, enlarged to at least 110 px high.
+13. **Lines Khana's line finder missed** (148 in the whole paper, no image) get no questions; they are exported as
+    machine text, marked unchecked.
+
+## How answers count (bot)
+
+14. **Weights:** a person's answer counts (right + 2) / (seen + 2) of their known-answer checks, capped at 1: full
+    for newcomers, 0.58 for someone with 5 of 10 right. A question closes when one reading's weighted support
+    reaches the number needed and leads; at the most people allowed it closes if all agreed, else it is
+    **disputed**. (`bot/src/agreement.ts`)
+15. **Known answers come from maintainers.** There is no proofread gold set for these issues yet, so a
+    maintainer's answer (ids in the `MAINTAINER_IDS` secret) settles a question at once and makes it a
+    known-answer check for everyone else. Known-answer questions are shown at random: 1 in 4 until a person has
+    done 5, then 1 in 12. Until maintainers have answered some, nobody's weight changes.
+    **Alternative:** import the owner's and friends' proofread lines as known answers instead.
+16. **Maintainers see disputed questions first**, then the normal queue.
+17. **Order of questions:** questions someone has started come first, then fresh ones, both in reading order, so
+    lines and pages finish one by one rather than everywhere at once.
+18. **"Skip" (نمی‌دانم، بعدی)** is a button on every question; a skip is stored as an empty answer so the question
+    does not come back to that person, and does not count.
+19. **One-choice questions** (only one reader could read it) show "بله" / "نه، چیز دیگری است".
+20. **Whole-line questions** show the readings as a numbered list in the caption and number buttons.
+21. **Typed answers** are tidied (spaces, Arabic ي/ك to Persian, tatweel) but otherwise kept as typed; up to 80
+    characters for words, 300 for lines.
+22. **Thanks at milestones** (10, 25, 50, 100, 250 … answers).
+
+## /daily
+
+23. **Choices:** 3, 5, 10 or 20 questions; at 08:00, 12:00, 17:00 or 21:00 **Tehran time**. Telegram does not tell
+    us anyone's time zone and most volunteers are likely in Iran; people elsewhere pick the Tehran hour that suits
+    them. A time already past today starts tomorrow.
+24. **Sending:** a cron every 15 minutes sends to up to 12 due people per run (free-plan limits), so a batch can
+    arrive up to ~15 minutes late, more if very many people chose the same hour. A batch never comes twice a day.
+
+## Bot and site
+
+25. **`/start` links per book:** `t.me/<bot>?start=sur-esrafil` opens that book directly; the site uses them.
+26. **Commands:** /next, /projects, /daily, /me, /name (credits name, up to 40 characters; "/name -" removes it),
+    /help.
+27. **Nothing is stored at /start**; the user row is created at the first choice or answer.
+28. **The site is served by the same Worker** at the same domain (one deploy, no cross-site requests). It loads no
+    outside fonts or scripts, so visits are not reported to anyone.
+29. **Site tagline:** «خوانا هنوز باید بهتر شود؛ بیایید «صور اسرافیل» را با هم دوباره بخوانیم.», my translation of
+    the launch line. Edit in `site/index.html`.
+30. **Progress shows both numbers:** lines done, and how many of those were accepted because all three machines
+    read them identically (83), so the public number does not overstate what people checked.
+31. **Credits list** shows only names people gave with /name, most answers first; no counts next to names.
+32. **Bot username** on the site is `PLACEHOLDER_bot` until the bot exists.
+35. **How many books:** none open → the bot and site say so; one → "فعلاً فقط «…» آمادهٔ خواندن است" and the
+    first question at once, with nothing stored until the first answer (with one book there is nothing to
+    remember); several → the list and «فرقی نمی‌کند». When the chosen book has no questions left for someone, the
+    other open books that still have some are offered as buttons.
+
+## Export
+
+33. **Unchecked lines in the page text** appear as the machines' suggested text, so a page reads through;
+    `lines.jsonl` marks which lines are checked. Training/test files hold only agreed lines with an image.
+34. **Lines all three machines read alike go into the test set too** (they are agreed), marked
+    `machines_agreed` in `lines.jsonl`; Khana's evaluation may want to leave them out or weigh them differently.
+
+## The whole paper (2026-11-29)
+
+36. **Pages left out:** scan pages 1-10 (the reprint's front matter and modern preface) and 293-298 (plate, blank
+    sheets, and a 1955 note on Dehkhoda on 295 and 297). Not the 1907-09 paper, and not covered by the rights
+    note. The book is scan pages 11-292.
+37. **Issues from the printed heads**, not the 8-page formula: the formula is off before issue 9 (issue 2 has 10
+    pages, 7-8 is a 16-page double issue). The prepare script stops unless issues 6, 17, 31 land on exactly
+    53-60, 141-148, 253-260; they do. Scan page 108 (head says 11) is page 8 of issue 12.
+38. **Yverdon issues** (scan pages 269-292) are parts `y1`-`y3`, labelled «ایوردون، شمارهٔ …».
+    `about_fa` now says «روزنامهٔ میرزا جهانگیرخان و دهخدا: تهران ۱۲۸۶ تا ۱۲۸۷ خورشیدی، و سه شمارهٔ ایوردون سوئیس در
+    ۱۲۸۸»; edit it in `book.json`.
+39. **Readers' letter forms** (Arabic ي ك ى, Arabic-Indic digits) are stored in the Persian forms; otherwise
+    Gemini's encoding alone would have made hundreds of questions.
+40. **A stuck reader is left out for that page** when it has more than 1.5× the page's line boxes + 10 (only
+    Gemini on page 224). Repeated lines alone do not count: Dehkhoda's verses have refrains (pages 147, 203).
+41. **Matching page text to Khana's boxes** is by content, order-free; weak or very unequal pairs stay unmatched
+    and the box keeps only the readings that did match. Lines a reader saw that no box holds (148) are kept as
+    text without questions.
+42. **Reading order** of lines comes from Claude's page text, else Gemini's; boxes neither matched go after the
+    nearest matched box above them in the same column.
+43. **`--check`** reports readiness and counts and writes nothing; the question preview (`import/preview.ts`)
+    needs a real build, so it waits for the takedown contact.
+
+## A part at a time, and the open dataset (2026-11-29)
+
+44. **The /start and site wording** is the owner's, with its cut-off word read as «بی‌نام و با پروانهٔ آزاد CC0»
+    (anonymously, under CC0). /start keeps one sentence on how a question works.
+45. **Parts open from `book.json`'s `open_parts`** on first import (Sur-e Esrafil: 6, 17, 31); later a maintainer
+    opens or closes parts with `/admin/parts/…`. Questions come from the **earliest open part first**, so issue 6
+    finishes before 17 is asked, rather than all three at once: pages finish sooner and progress reads clearly.
+    Books without an open part are not offered at all.
+46. **`/me` lists the open parts** of the person's chosen book (or of every open book, for "random"), lines done of
+    lines. The site shows a thin bar per open part under the book's bar.
+47. **The dataset holds settled lines only**, with the plain line image (not the boxed question image). Lines the
+    machines all read the same are included as `settled_by: machines`; `people` counts distinct people who answered
+    any question on the line (maintainers and known-answer checks included). Page text is built from settled lines
+    only, never machine guesses, and says whether the page is complete.
+48. **Dataset versions are fixed**: named by date unless `--version` is given, never rewritten once complete, so a
+    published version stays what it was. The card lives in the book folder (`dataset-card.md`), with the version's
+    numbers added on export; the card for Sur-e Esrafil is a draft for you to read.
+49. **`contributors.txt`** lists names given with /name by people who answered in that book, most answers first.
+50. **Takedown and released data**: the pinned issue says we act within 7 days, questions stop meanwhile, and text
+    already released stays in released versions but is left out of later ones. Change it there if you want
+    otherwise.
+
+51. **A spacing tie is asked, not settled**: when every reader spaces a word differently there is no majority, and
+    the first reader's spacing had been taken. It is now a one-person spelling question (479 of them).
+
+## For your review
+
+- `node import/preview.ts sur-esrafil 60` writes `$KOMAK_DATA/build/sur-esrafil/preview.html`: 60 questions spread
+  over the three issues, shown as the bot will show them (image, wording, buttons, why each was asked). It stays on
+  your machine.

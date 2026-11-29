@@ -1,0 +1,8 @@
+# Copy to .dev.vars (git-ignored) for `wrangler dev`. In production these are set with `wrangler secret put`.
+TELEGRAM_BOT_TOKEN=
+# Any long random string; Telegram sends it back in a header so we know a request is really from Telegram.
+TELEGRAM_WEBHOOK_SECRET=
+# Any long random string; the import scripts send it to upload images.
+ADMIN_SECRET=
+# Telegram ids of maintainers, comma-separated: their answers settle questions and become known-answer checks.
+MAINTAINER_IDS=

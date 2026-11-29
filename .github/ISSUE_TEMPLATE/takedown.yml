@@ -1,0 +1,34 @@
+name: Takedown request / درخواست حذف
+description: Ask for a book, or part of one, to be removed from Komak-khan. / درخواست برداشتن کتاب یا بخشی از آن از کمک‌خوان.
+title: "Takedown: "
+labels: [takedown]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We act on every request within 7 days. This issue is public: do not put private details here; if you need
+        to, give a way to reach you and we will continue privately.
+
+        به هر درخواست حداکثر ظرف ۷ روز رسیدگی می‌کنیم. این صفحه عمومی است؛ اطلاعات خصوصی ننویسید. اگر لازم است،
+        راهی برای تماس بگذارید تا خصوصی ادامه دهیم.
+  - type: textarea
+    id: what
+    attributes:
+      label: What should be removed? / چه چیزی برداشته شود؟
+      description: The book, and if only part of it, which issues, pages or lines. A link or a screenshot of a question helps. / نام کتاب، و اگر فقط بخشی، کدام شماره‌ها، صفحه‌ها یا سطرها.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why? / چرا؟
+      description: For example, you hold rights to it, or it shows something that should not be public. / مثلاً حق آن با شماست، یا چیزی را نشان می‌دهد که نباید عمومی باشد.
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: How can we reach you? / چطور با شما تماس بگیریم؟
+      description: Optional if you will follow this issue; an email or a Telegram handle otherwise. / اگر این صفحه را دنبال می‌کنید لازم نیست؛ وگرنه ایمیل یا شناسهٔ تلگرام.
+    validations:
+      required: false

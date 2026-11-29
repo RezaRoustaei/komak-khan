@@ -1,0 +1,59 @@
+// Text rules shared by the importer, the bot and the export. Comparison keys are for deciding whether two readings
+// say the same thing; they are never shown or stored as the text itself.
+
+/** Marks a reader puts in its own text: "[؟]" a word it could not read, "word؟" a word it was unsure of. */
+export const UNREADABLE = '[؟]';
+
+const TATWEEL = /ـ/g;
+// Vowel marks and other Arabic combining marks (fatha … sukun, hamza above/below, superscript alef, small high
+// marks). Removing them means "شمارهٔ" and "شماره" compare equal; the difference becomes a marks-only choice.
+const MARKS = /[ً-ٰٟۖ-ۭ]/g;
+const ZWNJ = /‌/g;
+
+const LETTER_MAP: Record<string, string> = {
+  'ي': 'ی', 'ى': 'ی', 'ئ': 'ی', 'ك': 'ک', 'ۀ': 'ه', 'ة': 'ه', 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ؤ': 'و',
+};
+const DIGITS: Record<string, string> = {};
+for (let i = 0; i < 10; i++) {
+  DIGITS[String.fromCharCode(0x06F0 + i)] = String(i); // Persian
+  DIGITS[String.fromCharCode(0x0660 + i)] = String(i); // Arabic-Indic
+}
+
+/** Drops a reader's trailing "unsure" mark from a word: "کلمه؟" → "کلمه". A lone "؟" (a real question mark) stays. */
+export function stripUnsure(word: string): string {
+  return word.length > 1 && word.endsWith('؟') && word !== UNREADABLE ? word.slice(0, -1) : word;
+}
+
+/** The comparison key of a word: no tatweel, marks or half-spaces; one letter form per letter; Latin digits. */
+export function key(word: string): string {
+  let s = stripUnsure(word).normalize('NFC').replace(TATWEEL, '').replace(MARKS, '').replace(ZWNJ, '');
+  s = s.normalize('NFC');
+  let out = '';
+  for (const ch of s) out += LETTER_MAP[ch] ?? DIGITS[ch] ?? ch;
+  return out;
+}
+
+/** A comparison key for a run of words that also ignores spacing ("جهان گیر" = "جهانگیر"). */
+export function lettersKey(text: string): string {
+  return key(text).replace(/\s+/g, '');
+}
+
+/** Splits a line into words. Punctuation stays attached as printed; spaces inside brackets are not words. */
+export function words(text: string): string[] {
+  return text.trim().split(/\s+/).filter(w => w.length > 0);
+}
+
+/**
+ * Tidies text a person typed, without changing what they wrote: trims, collapses spaces, joins Arabic letter
+ * forms to Persian ones (keyboards differ, the print does not) and drops stray tatweel.
+ */
+export function cleanTyped(text: string): string {
+  let s = text.normalize('NFC').replace(TATWEEL, '').replace(/[ \t ]+/g, ' ').trim();
+  s = s.replace(/ي/g, 'ی').replace(/ى/g, 'ی').replace(/ك/g, 'ک');
+  return s;
+}
+
+/** Characters that take up width in print, for estimating where a word sits in a line image. */
+export function inkLength(text: string): number {
+  return [...text.replace(MARKS, '').replace(ZWNJ, '')].length;
+}
