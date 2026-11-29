@@ -26,6 +26,7 @@ interface Call { method: string; body: any }
 let calls: Call[] = [];
 let msgId = 1;
 const blocked = new Set<number>();
+const d1Today = { read: 1_000_000, written: 10_000 };   // what the fake analytics API reports
 const tg = createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
@@ -39,6 +40,11 @@ const tg = createServer(async (req, res) => {
     for (const m of text.matchAll(/name="([^"]+)"\r\n\r\n([\s\S]*?)\r\n--/g)) body[m[1]] = Buffer.from(m[2], 'latin1').toString('utf8');
     body.photo_bytes = raw.length;
     if (body.reply_markup) body.reply_markup = JSON.parse(body.reply_markup);
+  }
+  if (method === 'graphql') {   // Cloudflare's analytics, for the usage watcher
+    res.end(JSON.stringify({ data: { viewer: { accounts: [{ d1AnalyticsAdaptiveGroups: [
+      { sum: { rowsRead: d1Today.read / 2, rowsWritten: d1Today.written } }, { sum: { rowsRead: d1Today.read / 2, rowsWritten: 0 } }] }] } } }));
+    return;
   }
   calls.push({ method, body });
   const chat = Number(body.chat_id);
@@ -82,7 +88,8 @@ const sql = (q: string): any[] => JSON.parse(wrangler('d1', 'execute', 'komak-kh
 rmSync(join(BOT, '.wrangler'), { recursive: true, force: true });
 const devVars = join(BOT, '.dev.vars');
 const hadDevVars = existsSync(devVars) ? readFileSync(devVars) : null;
-writeFileSync(devVars, `TELEGRAM_BOT_TOKEN=test\nTELEGRAM_WEBHOOK_SECRET=${SECRET}\nADMIN_SECRET=${ADMIN}\nMAINTAINER_IDS=${MAINTAINER}\nTELEGRAM_API=http://localhost:${TG_PORT}\n`);
+writeFileSync(devVars, `TELEGRAM_BOT_TOKEN=test\nTELEGRAM_WEBHOOK_SECRET=${SECRET}\nADMIN_SECRET=${ADMIN}\nMAINTAINER_IDS=${MAINTAINER}\nTELEGRAM_API=http://localhost:${TG_PORT}\n` +
+  `CF_API_TOKEN=test\nCF_ACCOUNT_ID=test\nD1_DATABASE_ID=test\nCF_API=http://localhost:${TG_PORT}\n`);
 wrangler('d1', 'migrations', 'apply', 'komak-khan', '--local');
 for (const id of ['sur-esrafil', 'second']) {
   await build(id);
@@ -90,7 +97,7 @@ for (const id of ['sur-esrafil', 'second']) {
 }
 sql(`UPDATE projects SET status = 'open' WHERE id = 'sur-esrafil'`);   // 'second' opens later in the run
 
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(BOT_PORT)], { cwd: BOT, stdio: 'pipe' });
+const dev = spawn('npx', ['wrangler', 'dev', '--test-scheduled', '--port', String(BOT_PORT)], { cwd: BOT, stdio: 'pipe' });
 let devLog = '';
 dev.stdout.on('data', d => devLog += d); dev.stderr.on('data', d => devLog += d);
 const cleanup = () => {
@@ -397,6 +404,27 @@ try {
   try { await exportDataset('sur-esrafil', { remote: false, version: 'sim' }); } catch (e) { again = (e as Error).message; }
   ok(again.includes('never rewritten'), 'a finished version is never rewritten');
 
+  console.log('usage');
+  const cron = async () => { await fetch(`${BASE}/__scheduled?cron=*/15+*+*+*+*`); await new Promise(r => setTimeout(r, 400)); };
+  const warnings = () => take().filter(x => x.method === 'sendMessage' && x.body.chat_id === MAINTAINER && x.body.text.startsWith('⚠️'));
+  take();
+  await say(MAINTAINER, '/usage'); c = take();
+  ok(c[0].body.text.includes('۱٬۰۰۰٬۰۰۰') && c[0].body.text.includes('(۲۰٪)') && c[0].body.text.includes('(۱۰٪)'),
+     'a maintainer sees today\'s reads and writes against the free allowance');
+  await say(51, '/usage'); c = take();
+  ok(!c[0].body.text.includes('٪'), 'nobody else does');
+  await cron();
+  ok(warnings().length === 0, 'at 20% the watcher says nothing');
+  d1Today.written = 82_000;
+  await cron();
+  const w = warnings();
+  ok(w.length === 1 && w[0].body.text.includes('۸۲٪'), 'at 82% of writes it warns the maintainers');
+  await cron();
+  ok(warnings().length === 0, 'once');
+  d1Today.written = 96_000;
+  await cron();
+  ok(warnings().length === 1, 'and again at 95%');
+
   console.log('read budget');
   // A busy day: 400 more people, and one keen volunteer among them. A query that
   // counts or scans answers now reads thousands of rows and breaks the budget; one that walks an index does not.
@@ -426,9 +454,13 @@ try {
   const most = new Map<string, number>();
   for (const r of reads) most.set(r.what, Math.max(most.get(r.what) ?? 0, r.rows));
   console.log('      most rows read in one request:', JSON.stringify(Object.fromEntries(most)));
+  const writes = [...devLog.matchAll(/reads: (\S+) \d+ rows, \d+ queries, (\d+) written/g)].map(m => Number(m[2]));
+  console.log('      rows written per request: most', Math.max(...writes), 'average', (writes.reduce((a, b) => a + b, 0) / writes.length).toFixed(1),
+    'counts', JSON.stringify(Object.fromEntries([...new Set(writes)].sort((a, b) => a - b).map(w => [w, writes.filter(x => x === w).length]))));
   const busy = [...devLog.slice(busyFrom).matchAll(/reads: (\S+) (\d+) rows/g)].map(m => `${m[1]} ${m[2]}`);
   console.log('      on the busy day:', busy.join(', '));
   ok(reads.length > 50 && reads.some(r => r.rows > 0), 'every request reports the rows it read');
+  ok(!devLog.includes('OVER WRITE BUDGET'), `no request writes more than its budget: ${devLog.match(/OVER WRITE BUDGET.*/)?.[0] ?? ''}`);
   ok(!devLog.includes('OVER READ BUDGET'), `no request reads more than the budget: ${devLog.match(/OVER READ BUDGET.*/)?.[0] ?? ''}`);
 
   console.log(`\nall ${checks} checks passed`);

@@ -38,7 +38,13 @@ openssl rand -hex 32                             # run twice: one value for each
 npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
 npx wrangler secret put ADMIN_SECRET             # also put this one in the repository's .env as ADMIN_SECRET
 npx wrangler secret put MAINTAINER_IDS           # your numeric Telegram id (and trusted friends'), comma-separated
+npx wrangler secret put CF_ACCOUNT_ID            # the account id: `npx wrangler whoami`
+npx wrangler secret put CF_API_TOKEN             # for the usage watcher, see below
 ```
+
+The usage watcher (decision 62) needs a token that can only read analytics: Cloudflare dashboard → My Profile → API
+Tokens → Create Token → Custom token, with one permission, **Account · Account Analytics · Read**, for this account.
+Nothing else. Check it after deploying with `curl -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/usage`.
 
 A numeric Telegram id can be found by forwarding one of your messages to a bot such as @userinfobot.
 
@@ -104,11 +110,14 @@ To rebuild the book folder from the raw readings (only if those change): `node i
 - **Database changes** go in `bot/migrations/`; apply with `cd bot && npm run db:remote` before deploying the code that
   needs them. `0004` adds each person's answer total, each book's number of people and the credits index; the
   migration fills them in, and `/admin/recount` rebuilds them along with the parts' counts.
-- **Reads**: D1's free plan allows 5 million rows read a day (reset 01:00 Berlin); over it every request fails
-  (error 1101) until the reset. `npx wrangler d1 info komak-khan` shows the last 24 hours; `npx wrangler d1 insights
+- **The free plan's daily allowance**: D1 allows 5 million rows read and 100,000 rows written a day, from 00:00 UTC
+  (01:00 Berlin in winter, 02:00 in summer). Over either, every query fails until then: the bot answers people
+  that it is resting until 3:30 Tehran time, and the site shows no numbers. Writes are the tighter one: an answer
+  writes about ten rows, so about 10,000 answers a day. The bot warns maintainers on Telegram at 50%, 80%, 95% and
+  100%; `/usage` in the bot (maintainers only) shows today's numbers. `npx wrangler d1 info komak-khan` shows the last 24 hours; `npx wrangler d1 insights
   komak-khan --timePeriod 1d --sort-by reads` the heaviest queries. In the Worker's logs (`npx wrangler tail`), each
-  request says what it read, and `OVER READ BUDGET` names a query that should not be that costly (decision 61). The
-  Workers Paid plan ($5 a month, 25 billion reads a month) removes the daily stop.
+  request says what it read and wrote, and `OVER READ BUDGET` (with the query) or `OVER WRITE BUDGET` marks one that
+  should not be that costly (decision 61).
 - **Messages from people** (`/contact`, the site's "پیام به ما") arrive in your Telegram chat with the bot as
   «✉️ پیام تازه #u…». Reply to that message (Telegram's Reply) and the bot sends your answer to them. When the command
   menu changes (a new command), run `/admin/setup` again (section 4).

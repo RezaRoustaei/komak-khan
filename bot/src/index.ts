@@ -5,7 +5,9 @@ import { sendDaily } from './daily.ts';
 import { Db } from './db.ts';
 import { RECOUNT, RECOUNT_PEOPLE } from '../../shared/counts.ts';
 import { TelegramError, type Update } from './telegram.ts';
+import { T } from './text.ts';
 import { metered, report, type Tally } from './metered.ts';
+import { usage, watchUsage } from './usage.ts';
 
 export interface Env {
   DB: D1Database;
@@ -16,6 +18,12 @@ export interface Env {
   ADMIN_SECRET: string;
   MAINTAINER_IDS?: string;          // comma-separated Telegram ids; a secret, since ids are personal data
   TELEGRAM_API?: string;            // only for tests
+  // For the usage watcher (decision 62): a token that may only read account analytics, the account it is for, and
+  // the database to watch. Without them there is no watcher and /usage says so.
+  CF_API_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+  D1_DATABASE_ID?: string;
+  CF_API?: string;                  // only for tests
 }
 
 export default {
@@ -25,11 +33,16 @@ export default {
 
     // Admin routes may read everything on purpose (a recount); everything else is held to the read budget.
     if (path.startsWith('/admin/')) return admin(req, env, url);
-    const tally: Tally = { rows: 0, queries: 0 };
+    const tally: Tally = { rows: 0, written: 0, queries: 0 };
     const m = { ...env, DB: metered(env.DB, tally) };
     try {
       if (path === '/telegram' && req.method === 'POST') return await telegram(req, m);
-      if (path === '/api/progress' && req.method === 'GET') return await progress(m);
+      if (path === '/api/progress' && req.method === 'GET') {
+        return await progress(m).catch(err => {
+          console.error('progress', err);   // the page says the numbers are not available right now
+          return Response.json({ error: 'unavailable' }, { status: 503 });
+        });
+      }
     } finally {
       if (tally.queries) report(path, tally);
     }
@@ -39,8 +52,9 @@ export default {
   },
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const tally: Tally = { rows: 0, queries: 0 };
+    const tally: Tally = { rows: 0, written: 0, queries: 0 };
     ctx.waitUntil(sendDaily({ ...env, DB: metered(env.DB, tally) }).finally(() => report('daily', tally)));
+    ctx.waitUntil(watchUsage(env).catch(err => console.error('usage watch', err)));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -58,8 +72,12 @@ async function telegram(req: Request, env: Env): Promise<Response> {
       const chatId = update.message?.chat.id ?? update.callback_query?.from.id;
       if (chatId) await bot.dropFromDaily(chatId);
     } else {
-      // Log and still return 200: Telegram would otherwise resend the same update and repeat the failure.
+      // Log and still return 200: Telegram would otherwise resend the same update and repeat the failure. Tell the
+      // person, so the bot is never silent; past D1's daily allowance every query fails until 00:00 UTC.
       console.error('update', update.update_id, err);
+      const chatId = update.message?.chat.id ?? update.callback_query?.from.id;
+      const resting = /limit|exceed|quota/i.test(String((err as Error)?.message ?? err));
+      if (chatId) await bot.tg.send(chatId, resting ? T.resting : T.oops).catch(() => {});
     }
   }
   return new Response('ok');
@@ -103,7 +121,7 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
   // Rebuilds each part's progress counts from the tables, after a hand edit of tasks or lines (DEPLOY.md).
   if (path === '/admin/recount' && req.method === 'POST') {
     await env.DB.batch([RECOUNT, ...RECOUNT_PEOPLE].map(q => env.DB.prepare(q)));
-    await env.DB.prepare(`DELETE FROM site_cache`).run();
+    await env.DB.prepare(`DELETE FROM site_cache WHERE key = 'progress'`).run();
     return new Response('ok');
   }
   // Question images: PUT uploads one, HEAD says whether it is there (the upload script skips those).
@@ -134,15 +152,18 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
     const [project, part] = path.slice('/admin/parts/'.length).split('/').map(decodeURIComponent);
     const open = url.searchParams.get('open') !== '0';
     const r = await new Db(env.DB).setPartOpen(project, part ?? '', open);
-    await env.DB.prepare(`DELETE FROM site_cache`).run();   // the site shows the change at once
+    await env.DB.prepare(`DELETE FROM site_cache WHERE key = 'progress'`).run();   // the site shows the change at once
     return r.meta.changes ? Response.json({ project, part, open }) : new Response('no such part', { status: 404 });
   }
   if (path === '/admin/setup' && req.method === 'POST') {
     return Response.json(await new Bot(env).setup(url.origin));
   }
+  if (path === '/admin/usage' && req.method === 'GET') {
+    return Response.json((await usage(env)) ?? { error: 'CF_API_TOKEN, CF_ACCOUNT_ID or D1_DATABASE_ID not set' });
+  }
   if (path === '/admin/daily' && req.method === 'POST') {
     // The same run the cron makes, so held to the same budget.
-    const tally: Tally = { rows: 0, queries: 0 };
+    const tally: Tally = { rows: 0, written: 0, queries: 0 };
     const sent = await sendDaily({ ...env, DB: metered(env.DB, tally) });
     report('daily', tally);
     return Response.json({ sent });

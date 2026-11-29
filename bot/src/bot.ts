@@ -5,6 +5,7 @@ import { NOT_TEXT } from '../../shared/persian.ts';
 import { Db, type Task, type User } from './db.ts';
 import { Telegram, type CallbackQuery, type Keyboard, type Message, type Update } from './telegram.ts';
 import type { Env } from './index.ts';
+import { usage } from './usage.ts';
 
 const MILESTONES = new Set([10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]);
 const DAILY_COUNTS = [3, 5, 10, 20];
@@ -100,6 +101,13 @@ export class Bot {
       }
       case '/name': return this.setName(chatId, arg);
       case '/help': await this.tg.send(chatId, T.help); return;
+      case '/usage': {
+        // Maintainers only, and not in the menu: today's use of the free database allowance.
+        if (!this.maintainers.has(chatId)) { await this.tg.send(chatId, T.unknown); return; }
+        const u = await usage(this.env);
+        await this.tg.send(chatId, u ? T.usage(u) : T.usageUnknown);
+        return;
+      }
       default: await this.tg.send(chatId, T.unknown); return;
     }
   }

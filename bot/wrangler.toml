@@ -14,6 +14,10 @@ migrations_dir = "migrations"
 binding = "IMAGES"
 bucket_name = "komak-khan-images"
 
+# The database the usage watcher asks Cloudflare's analytics about (the same id as above; not a secret).
+[vars]
+D1_DATABASE_ID = "0a0cb200-96b1-468a-b5ea-e56cd53b1125"
+
 # /daily sends: every quarter hour, the users whose chosen time falls in the last 15 minutes.
 [triggers]
 crons = ["*/15 * * * *"]

@@ -9,7 +9,7 @@ import { T } from './text.ts';
 import { TelegramError } from './telegram.ts';
 import type { Env } from './index.ts';
 
-const PER_RUN = 12;   // about 4 Telegram/D1 calls each; well inside the free plan's 50 outside requests per run
+const PER_RUN = 11;   // about 4 Telegram/D1 calls each, plus the usage watcher's: inside the free plan's 50 per run
 
 export async function sendDaily(env: Env): Promise<number> {
   const bot = new Bot(env);

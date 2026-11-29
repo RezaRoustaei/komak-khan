@@ -2,7 +2,7 @@
 // in the Worker's logs, a failure in the simulation) instead of quietly using up the free plan's daily allowance, as
 // happened on 2026-11-29 (decision 61).
 
-export interface Tally { rows: number; queries: number; worst?: { rows: number; sql: string } }
+export interface Tally { rows: number; written: number; queries: number; worst?: { rows: number; sql: string } }
 
 /**
  * Rows one request may read. Each answer reads a few dozen; anything near this is a query that counts or scans. The
@@ -10,13 +10,15 @@ export interface Tally { rows: number; queries: number; worst?: { rows: number; 
  */
 export const READ_BUDGET = 200;
 const BUDGETS: Record<string, number> = { '/api/progress': 1500 };
+/** Rows one request may write (the free plan allows 100,000 a day). An answer writes about ten, a settled line fifteen. */
+export const WRITE_BUDGET = 40;
 
 export function metered(db: D1Database, tally: Tally): D1Database {
   const raw = new WeakMap<object, D1PreparedStatement>();
   const sqlOf = new WeakMap<object, string>();
-  const add = (meta: { rows_read?: number } | undefined, sql = '') => {
+  const add = (meta: { rows_read?: number; rows_written?: number } | undefined, sql = '') => {
     const n = meta?.rows_read ?? 0;
-    tally.rows += n; tally.queries++;
+    tally.rows += n; tally.written += meta?.rows_written ?? 0; tally.queries++;
     if (n > (tally.worst?.rows ?? 0)) tally.worst = { rows: n, sql: sql.replace(/\s+/g, ' ').slice(0, 160) };
   };
 
@@ -55,8 +57,10 @@ export function metered(db: D1Database, tally: Tally): D1Database {
   });
 }
 
-/** Logs what a request read; over budget it is a warning, which the simulation treats as a failure. */
+/** Logs what a request read and wrote; over budget it is a warning, which the simulation treats as a failure. */
 export function report(what: string, tally: Tally): void {
-  if (tally.rows > (BUDGETS[what] ?? READ_BUDGET)) console.warn(`OVER READ BUDGET: ${what} read ${tally.rows} rows in ${tally.queries} queries; most: ${tally.worst?.rows} by ${tally.worst?.sql}`);
-  else console.log(`reads: ${what} ${tally.rows} rows, ${tally.queries} queries`);
+  const line = `${what} ${tally.rows} rows, ${tally.queries} queries, ${tally.written} written`;
+  if (tally.rows > (BUDGETS[what] ?? READ_BUDGET)) console.warn(`OVER READ BUDGET: ${line}; most: ${tally.worst?.rows} by ${tally.worst?.sql}`);
+  if (tally.written > WRITE_BUDGET) console.warn(`OVER WRITE BUDGET: ${line}`);
+  console.log(`reads: ${line}`);
 }

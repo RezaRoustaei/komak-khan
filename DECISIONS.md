@@ -196,7 +196,16 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     skipped (a keen volunteer far ahead of others made that walk grow with their history), prefers questions
     nearest to settled, and the credits list walks an index of named people only. A separate counting service
     (Railway) was considered and not built: a second copy of the numbers that can drift, and one more thing that can
-    go down, for no fewer reads than keeping the counts in D1 as answers arrive.
+    go down, for no fewer reads than keeping the counts in D1 as answers arrive. Writes are held to 40 rows a request
+    the same way.
+62. **The bot stays on the free plan and watches its own allowance**: the owner chose not to pay for Workers. D1
+    allows 5 million rows read and 100,000 written a day; writes bind first, at about ten rows an answer, so about
+    10,000 answers a day (Sur-e Esrafil needs some 60,000 in all). The cron asks Cloudflare's analytics API (not D1,
+    so it costs nothing and works when D1 is out) every quarter hour and tells the maintainers on Telegram once at
+    each of 50%, 80%, 95% and 100% a day; `/usage` (maintainers only, not in the menu) and `/admin/usage` show the
+    numbers. Its token may only read analytics. When D1 fails, the bot still answers: past the allowance it says it
+    is resting until 3:30 Tehran time, otherwise that something went wrong; the site's numbers return a 503 that
+    the page already handles. The answer given at that moment is lost, and the person is told.
 
 ## For your review
 
