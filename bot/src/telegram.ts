@@ -13,6 +13,7 @@ export interface Message {
   text?: string;
   caption?: string;
   photo?: { file_id: string; width: number; height: number }[];
+  reply_to_message?: Message;
 }
 export interface CallbackQuery {
   id: string;
@@ -49,6 +50,11 @@ export class Telegram {
     const data = await res.json() as { ok: boolean; result?: T; error_code?: number; description?: string };
     if (!data.ok) throw new TelegramError(data.error_code ?? res.status, data.description ?? '');
     return data.result as T;
+  }
+
+  /** Copies any message (text, photo, file) into another chat, without "forwarded from". */
+  copy(toChat: number, fromChat: number, messageId: number) {
+    return this.call('copyMessage', { chat_id: toChat, from_chat_id: fromChat, message_id: messageId });
   }
 
   send(chatId: number, text: string, keyboard?: Keyboard) {

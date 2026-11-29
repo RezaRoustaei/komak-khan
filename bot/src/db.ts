@@ -33,6 +33,7 @@ export interface User {
   daily_sent_day: number | null;
   awaiting_task: number | null;
   credits_name: string | null;
+  writing_to_us: number;
 }
 
 /** Minutes and day number in Tehran time (UTC+3:30; Iran has had no daylight saving since 2022). */
@@ -56,6 +57,13 @@ export class Db {
 
   setProject(userId: number, projectId: string | null) {
     return this.db.prepare('UPDATE users SET project_id = ? WHERE id = ?').bind(projectId, userId).run();
+  }
+
+  /** Whether the person's next message goes to the maintainers (/contact). */
+  setWriting(userId: number, on: boolean) {
+    return on
+      ? this.db.prepare('UPDATE users SET writing_to_us = 1, awaiting_task = NULL WHERE id = ?').bind(userId).run()
+      : this.db.prepare('UPDATE users SET writing_to_us = 0 WHERE id = ? AND writing_to_us = 1').bind(userId).run();
   }
 
   setAwaiting(userId: number, taskId: number | null) {

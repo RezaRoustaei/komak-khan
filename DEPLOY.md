@@ -103,6 +103,9 @@ To rebuild the book folder from the raw readings (only if those change): `node i
   once (~100,000 rows of the 5 million a day), so not in a loop.
 - **Database changes** go in `bot/migrations/`; apply with `cd bot && npm run db:remote` before deploying the code that
   needs them.
+- **Messages from people** (`/contact`, the site's "پیام به ما") arrive in your Telegram chat with the bot as
+  «✉️ پیام تازه #u…». Reply to that message (Telegram's Reply) and the bot sends your answer to them. When the command
+  menu changes (a new command), run `/admin/setup` again (section 4).
 - **Disputed questions** come to maintainers first in the bot; the export also lists them.
 - **Pause** a project: `UPDATE projects SET status = 'paused' WHERE id = '…'` (it disappears from the bot).
 - **Takedown** of a book: remove its images, then its questions and answers, and keep the project row as the record:

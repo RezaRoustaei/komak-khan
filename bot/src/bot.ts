@@ -40,19 +40,34 @@ export class Bot {
 
   private async onMessage(m: Message): Promise<void> {
     // Private chats only: in a group, chat id and user id differ and we would be reading other people's messages.
-    if (m.chat.type !== 'private' || !m.text) return;
+    if (m.chat.type !== 'private') return;
     const chatId = m.chat.id;
-    const text = m.text.trim();
+    const text = (m.text ?? '').trim();
+    // A maintainer replying to a message someone sent with /contact: the reply goes back to them.
+    if (this.maintainers.has(chatId) && text && !text.startsWith('/') && m.reply_to_message) {
+      const to = /#u(\d+)/.exec(m.reply_to_message.text ?? '')?.[1];
+      if (to) {
+        await this.tg.send(Number(to), T.contactReply(text));
+        await this.tg.send(chatId, T.contactReplied);
+        return;
+      }
+    }
     if (!text.startsWith('/')) {
       const user = await this.db.user(chatId);
+      if (user?.writing_to_us) return this.passOn(chatId, m);
+      if (!text) return;
       if (user?.awaiting_task) return this.onTyped(user, text);
       await this.tg.send(chatId, T.unknown);
       return;
     }
     const [command, ...rest] = text.split(/\s+/);
     const arg = rest.join(' ');
+    // Any command ends "write to us" (it is the way to cancel it).
+    if (command !== '/contact' && !(command === '/start' && arg === 'contact')) await this.db.setWriting(chatId, false);
     switch (command.split('@')[0]) {
+      case '/contact': return this.askToWrite(chatId);
       case '/start': {
+        if (arg === 'contact') return this.askToWrite(chatId);   // the site's "write to us" button
         // A link like t.me/<bot>?start=sur-esrafil opens that project directly.
         const project = arg ? await this.db.openProject(arg) : null;
         if (project) {
@@ -87,6 +102,27 @@ export class Bot {
       case '/help': await this.tg.send(chatId, T.help); return;
       default: await this.tg.send(chatId, T.unknown); return;
     }
+  }
+
+  /** /contact: the next message goes to the maintainers. */
+  private async askToWrite(chatId: number): Promise<void> {
+    if (!this.maintainers.size) { await this.tg.send(chatId, T.contactNobody); return; }
+    await this.db.ensureUser(chatId);
+    await this.db.setWriting(chatId, true);
+    await this.tg.send(chatId, T.contactAsk);
+  }
+
+  /** Copies someone's message to each maintainer, tagged with who sent it so a reply can find them. Not stored. */
+  private async passOn(chatId: number, m: Message): Promise<void> {
+    await this.db.setWriting(chatId, false);
+    for (const id of this.maintainers) {
+      if (m.text) await this.tg.send(id, T.contactToUs(chatId, m.text));
+      else {
+        await this.tg.send(id, T.contactToUs(chatId));
+        await this.tg.copy(id, chatId, m.message_id);
+      }
+    }
+    await this.tg.send(chatId, T.contactSent);
   }
 
   private async onButton(q: CallbackQuery): Promise<void> {
@@ -321,7 +357,7 @@ export class Bot {
 /** A person as the bot sees them before anything about them is stored. */
 function blankUser(id: number): User {
   return { id, known_seen: 0, known_right: 0, project_id: null, daily_count: null, daily_minute: null,
-    batch_left: null, daily_sent_day: null, awaiting_task: null, credits_name: null };
+    batch_left: null, daily_sent_day: null, awaiting_task: null, credits_name: null, writing_to_us: 0 };
 }
 
 function shuffle<T>(xs: T[]): T[] {

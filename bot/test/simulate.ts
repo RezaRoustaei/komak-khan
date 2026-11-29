@@ -166,7 +166,7 @@ try {
   const task1 = sql(`SELECT * FROM tasks WHERE id = ${t1}`)[0];
   ok(task1.tg_file_id?.startsWith('file-'), "Telegram's file id is kept for the next send");
   ok(JSON.stringify(Object.keys(sql('SELECT * FROM users WHERE id = 1')[0]).sort()) ===
-     JSON.stringify(['awaiting_task', 'batch_left', 'credits_name', 'daily_count', 'daily_minute', 'daily_sent_day', 'id', 'known_seen', 'known_right', 'project_id'].sort()),
+     JSON.stringify(['awaiting_task', 'batch_left', 'credits_name', 'daily_count', 'daily_minute', 'daily_sent_day', 'id', 'known_seen', 'known_right', 'project_id', 'writing_to_us'].sort()),
      'the user row holds only the allowed fields');
 
   console.log('agreement');
@@ -319,6 +319,28 @@ try {
   }
   ok(finished && finished.body.reply_markup.inline_keyboard[0][0].callback_data === 'p:sur-esrafil',
      'when a book runs out, the other open book is offered');
+
+  console.log('write to us');
+  await say(21, '/start contact'); c = take();
+  ok(c.at(-1)!.body.text.includes('پیامتان را بنویسید'), "the site's button opens \"write to us\"");
+  await say(21, 'روزنامهٔ «ایران» را هم بخوانیم'); c = take();
+  const toUs = c.find(x => x.method === 'sendMessage' && Number(x.body.chat_id) === MAINTAINER)!;
+  ok(toUs && toUs.body.text.includes('#u21') && toUs.body.text.includes('روزنامهٔ «ایران»') && c.at(-1)!.body.text.includes('رسید'),
+     'the message reaches the maintainer, tagged with who wrote it, and the person is thanked');
+  ok(sql('SELECT writing_to_us FROM users WHERE id = 21')[0].writing_to_us === 0, 'only the one message is passed on');
+  await say(21, 'سلام دوباره'); c = take();
+  ok(!c.some(x => Number(x.body.chat_id) === MAINTAINER), 'a later message is not passed on');
+  await update({ message: { message_id: 2, chat: { id: MAINTAINER, type: 'private' }, from: { id: MAINTAINER },
+    text: 'ممنون، حتماً', reply_to_message: { message_id: 1, chat: { id: MAINTAINER, type: 'private' }, text: toUs.body.text } } });
+  c = take();
+  ok(c.some(x => Number(x.body.chat_id) === 21 && x.body.text.includes('ممنون، حتماً')), "the maintainer's reply goes back to the person");
+  await say(22, '/contact'); take();
+  await update({ message: { message_id: 7, chat: { id: 22, type: 'private' }, from: { id: 22 }, photo: [{ file_id: 'scan', width: 9, height: 9 }] } });
+  c = take();
+  ok(c.some(x => x.method === 'copyMessage' && Number(x.body.chat_id) === MAINTAINER && Number(x.body.from_chat_id) === 22),
+     'a photo or file is copied to the maintainer');
+  await say(23, '/contact'); take(); await say(23, '/next'); take(); await say(23, 'این پیام نیست'); c = take();
+  ok(!c.some(x => Number(x.body.chat_id) === MAINTAINER), 'any command cancels "write to us"');
 
   console.log('credits and progress');
   await say(1, '/name مریم'); take();

@@ -173,6 +173,14 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     hand edit, and the simulation checks the two agree. The site's numbers are kept ten minutes, with their date.
     Railway was offered as a backend; one platform is simpler, and the Workers paid plan ($5) is the next step if
     the free limits are outgrown.
+58. **The page follows the owner's second ChatGPT mockup**: aged paper, the stamped «کمک‌خوان» logo, a pink stamp
+    button, the real line on a torn clipping, and engraved illustrations. Logo and illustrations are cut from the
+    owner's generated images (`site/img/`, ink made transparent); the paper, tear and stamp edge are drawn in CSS and
+    SVG. The first version (decision 56) was rejected as ugly.
+59. **Sur-e Esrafil is the first project, not the only one**: the page says so and asks people to suggest books, send
+    scans or material, or help otherwise. "Write to us" runs through the bot (`/contact`, or the site's button):
+    the person's next message is copied to the maintainers, tagged `#u<id>`, and a maintainer's reply to it goes back
+    through the bot. Only an on/off flag is kept; any command cancels it. The owner's own account stays private.
 
 ## For your review
 

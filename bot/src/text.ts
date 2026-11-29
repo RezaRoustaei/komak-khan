@@ -77,8 +77,22 @@ export const T = {
     '/daily پرسش‌های روزانه',
     '/me کارنامهٔ شما',
     '/name نام در فهرست سپاس',
+    '/contact پیام به ما: پیشنهاد کتاب، فرستادن منبع',
   ].join('\n'),
   unknown: 'برای پرسش بعدی /next را بفرستید.',
+
+  contactAsk: [
+    'پیامتان را بنویسید و بفرستید: کتاب یا روزنامه‌ای که دوست دارید با هم خوانده شود، اسکن یا منبعی که دارید، یا هر کمک دیگری.',
+    'عکس یا فایل هم می‌شود فرستاد.',
+    '',
+    'پیام فقط برای سازندهٔ کمک‌خوان فرستاده می‌شود و اینجا نگه داشته نمی‌شود. برای انصراف /next را بفرستید.',
+  ].join('\n'),
+  contactSent: 'رسید، ممنون! پاسخ همین‌جا می‌آید.',
+  contactNobody: 'الان کسی برای خواندن پیام‌ها تعریف نشده است. بعداً دوباره امتحان کنید.',
+  /** To a maintainer: who wrote. Replying to this message sends the reply back through the bot. */
+  contactToUs: (id: number, text?: string) => `✉️ پیام تازه #u${id}\nبرای پاسخ، همین پیام را ریپلای کنید.${text ? '\n\n' + text : ''}`,
+  contactReply: (text: string) => `پاسخ کمک‌خوان:\n\n${text}`,
+  contactReplied: 'فرستاده شد.',
 };
 
 /** The bot's command menu in Telegram. */
@@ -88,5 +102,6 @@ export const COMMANDS = [
   { command: 'daily', description: 'پرسش‌های روزانه' },
   { command: 'me', description: 'کارنامهٔ شما' },
   { command: 'name', description: 'نام در فهرست سپاس' },
+  { command: 'contact', description: 'پیام به ما' },
   { command: 'help', description: 'راهنما' },
 ];
