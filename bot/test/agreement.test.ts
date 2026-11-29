@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decide, weight, assemble } from '../src/agreement.ts';
+import { NOT_TEXT } from '../../shared/persian.ts';
 
 const v = (answer: string, w = 1) => ({ answer, weight: w });
 
@@ -33,4 +34,10 @@ test('a line is assembled only when every question is settled', () => {
   const parts = [{ t: 'سایر' }, { task: 'x' }, { t: 'ایران' }];
   assert.equal(assemble(parts, new Map([['x', null]])), null);
   assert.equal(assemble(parts, new Map([['x', 'بلاد']])), 'سایر بلاد ایران');
+});
+
+test('a piece settled as "not text" is left out of the line', () => {
+  const parts = [{ t: 'سال' }, { task: 'a' }, { t: 'اول' }];
+  assert.equal(assemble(parts, new Map([['a', NOT_TEXT]])), 'سال اول');
+  assert.equal(assemble([{ task: 'a' }], new Map([['a', NOT_TEXT]])), '');
 });

@@ -235,6 +235,21 @@ try {
   await press(4, `a:${tt.id}:s`); take();
   ok(sql(`SELECT answer FROM answers WHERE task_id = ${tt.id} AND user_id = 4`)[0].answer === '', 'a skip is recorded so the question does not come back');
 
+  console.log('not text, and /next while typing');
+  const nt = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND status = 'open' AND id NOT IN (${t1}, ${tt.id}) ORDER BY id DESC LIMIT 1`)[0];
+  const kbRows = (call: Call) => call.body.reply_markup.inline_keyboard.flat().map((b: any) => b.callback_data);
+  await say(5, '/next'); c = take();
+  const shown = lastPhoto(c);
+  ok(kbRows(shown).some((d: string) => d.endsWith(':x')) && kbRows(shown).some((d: string) => d.endsWith(':n')),
+     'every question offers "not text" and "type it"');
+  await press(5, `a:${nt.id}:x`); c = take();
+  ok(sql(`SELECT answer FROM answers WHERE task_id = ${nt.id} AND user_id = 5`)[0].answer === '[متن نیست]', '"not text" is saved as an answer');
+  const sent = taskIdOf(shown);
+  await press(6, `a:${sent}:n`); take();
+  await say(6, '/next'); c = take();
+  ok(sql(`SELECT answer FROM answers WHERE task_id = ${sent} AND user_id = 6`)[0]?.answer === '' &&
+     taskIdOf(lastPhoto(c)) !== sent, '/next instead of typing skips the question, and a different one follows');
+
   console.log('finishing a line');
   const line = sql(`SELECT l.id, l.parts, l.suggested FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = 'sur-esrafil' AND pg.part = '6' AND l.status = 'open'
     AND (SELECT COUNT(*) FROM tasks t WHERE t.line_id = l.id) = 1
@@ -261,17 +276,18 @@ try {
   const r2 = await (await fetch(BASE + '/admin/daily', { method: 'POST', headers: { 'x-admin-secret': ADMIN } })).json() as any;
   ok(r2.sent === 0, 'and never twice the same day');
   for (let i = 0; i < 3; i++) {
-    const p = lastPhoto(c); await press(5, `a:${taskIdOf(p)}:0`); c = take();
+    const p = lastPhoto(c); await press(5, `a:${taskIdOf(p)}:s`); c = take();   // skip works on every kind of question
   }
   ok(c.some(x => x.body.text?.includes('تمام شد')) && !c.some(x => x.method === 'sendPhoto'), 'the batch stops after N questions');
 
   console.log('blocking');
+  const before5 = sql("SELECT COUNT(*) n FROM answers WHERE user_id = 5")[0].n;
   blocked.add(5);
   sql('UPDATE users SET daily_sent_day = daily_sent_day - 1 WHERE id = 5');
   await fetch(BASE + '/admin/daily', { method: 'POST', headers: { 'x-admin-secret': ADMIN } }); take();
   u5 = sql('SELECT daily_count FROM users WHERE id = 5')[0];
   ok(u5.daily_count === null, 'someone who blocked the bot is dropped from /daily');
-  ok(sql("SELECT COUNT(*) n FROM answers WHERE user_id = 5 AND answer <> ''")[0].n === 3, 'their answers stay');
+  ok(before5 >= 4 && sql("SELECT COUNT(*) n FROM answers WHERE user_id = 5")[0].n === before5, 'their answers stay');
 
   console.log('parts');
   ok(sql(`SELECT COUNT(*) n FROM answers a JOIN tasks t ON t.id = a.task_id WHERE t.part <> '6' AND t.project_id = 'sur-esrafil'`)[0].n === 0,

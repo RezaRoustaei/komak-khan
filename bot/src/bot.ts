@@ -1,6 +1,7 @@
 // What the bot does with each Telegram update.
 
 import { COMMANDS, T, fa, faTime } from './text.ts';
+import { NOT_TEXT } from '../../shared/persian.ts';
 import { Db, type Task, type User } from './db.ts';
 import { Telegram, type CallbackQuery, type Keyboard, type Message, type Update } from './telegram.ts';
 import type { Env } from './index.ts';
@@ -66,7 +67,12 @@ export class Bot {
       case '/projects': return this.chooseBook(chatId, null);
       case '/next': {
         const user = await this.db.ensureUser(chatId);
-        if (user.awaiting_task) await this.db.setAwaiting(chatId, null);
+        if (user.awaiting_task) {
+          // Asked to type and sent /next instead: that is a skip, so the question does not come straight back.
+          const waiting = await this.db.task(user.awaiting_task);
+          if (waiting) await this.db.answer(user, waiting, '', false, false);
+          await this.db.setAwaiting(chatId, null);
+        }
         await this.sendNext({ ...user, awaiting_task: null });
         return;
       }
@@ -121,7 +127,7 @@ export class Bot {
     }
   }
 
-  /** A button under a question: a choice index, 'n' (none of these) or 's' (skip). */
+  /** A button under a question: a choice index, 'n' (none of these: type it), 'x' (not text) or 's' (skip). */
   private async onChoice(q: CallbackQuery, taskId: number, pick: string): Promise<void> {
     const chatId = q.from.id;
     const [user, task] = await Promise.all([this.db.ensureUser(chatId), this.db.task(taskId)]);
@@ -135,12 +141,12 @@ export class Bot {
       await this.tg.send(chatId, T.typeIt);
       return;
     }
-    const answer = pick === 's' ? '' : choices[Number(pick)];
+    const answer = pick === 's' ? '' : pick === 'x' ? NOT_TEXT : choices[Number(pick)];
     if (answer === undefined) { await this.tg.ack(q.id); return; }
     const fresh = await this.db.answer(user, task, answer, false, this.maintainers.has(chatId));
     await this.tg.ack(q.id, fresh ? undefined : T.alreadyAnswered);
     if (q.message) {
-      await this.tg.closeQuestion(chatId, q.message.message_id, `${caption}\n\n${answer ? T.answered(answer) : T.skipped}`)
+      await this.tg.closeQuestion(chatId, q.message.message_id, `${caption}\n\n${answer === NOT_TEXT ? T.notTextAnswered : answer ? T.answered(answer) : T.skipped}`)
         .catch(() => {});   // the message may be too old to edit; the answer is already saved
     }
     if (user.awaiting_task) await this.db.setAwaiting(chatId, null);
@@ -222,22 +228,24 @@ export class Bot {
     const choices = JSON.parse(task.choices) as string[];
     const skipBtn = { text: T.skip, callback_data: `a:${task.id}:s` };
     const noneBtn = { text: T.noneOfThese, callback_data: `a:${task.id}:n` };
+    // Every question can be answered "not text": line finders also box ornaments, rules and stains.
+    const lastRow = [{ text: T.notText, callback_data: `a:${task.id}:x` }, skipBtn];
     let caption: string;
     let kb: Keyboard;
     if (choices.length === 0) {
       caption = T.askType;
-      kb = [[skipBtn]];
+      kb = [lastRow];
       await this.db.ensureUser(chatId);   // the typed reply must find who it answers
       await this.db.setAwaiting(chatId, task.id);
     } else if (choices.length === 1) {
       caption = task.kind === 'line' ? T.askConfirmLine(choices[0]) : T.askConfirm(choices[0]);
-      kb = [[{ text: T.yes, callback_data: `a:${task.id}:0` }], [{ ...noneBtn, text: T.noSomethingElse }], [skipBtn]];
+      kb = [[{ text: T.yes, callback_data: `a:${task.id}:0` }], [{ ...noneBtn, text: T.noSomethingElse }], lastRow];
     } else if (task.kind === 'line') {
       caption = `${T.askLine}\n\n${choices.map((c, i) => `${fa(i + 1)}. ${c}`).join('\n\n')}`;
-      kb = [choices.map((_, i) => ({ text: fa(i + 1), callback_data: `a:${task.id}:${i}` })), [noneBtn, skipBtn]];
+      kb = [choices.map((_, i) => ({ text: fa(i + 1), callback_data: `a:${task.id}:${i}` })), [noneBtn], lastRow];
     } else {
       caption = (task.word_to ?? 0) - (task.word_from ?? 0) > 1 ? T.askWords : T.askWord;
-      kb = [...choices.map((c, i) => [{ text: c, callback_data: `a:${task.id}:${i}` }]), [noneBtn, skipBtn]];
+      kb = [...choices.map((c, i) => [{ text: c, callback_data: `a:${task.id}:${i}` }]), [noneBtn], lastRow];
     }
 
     if (task.tg_file_id) {

@@ -3,6 +3,8 @@
 
 /** Marks a reader puts in its own text: "[؟]" a word it could not read, "word؟" a word it was unsure of. */
 export const UNREADABLE = '[؟]';
+/** The answer "this is not text" (an ornament, a rule, a stain): when settled, the piece is left out of the line. */
+export const NOT_TEXT = '[متن نیست]';
 
 const TATWEEL = /ـ/g;
 // Vowel marks and other Arabic combining marks (fatha … sukun, hamza above/below, superscript alef, small high

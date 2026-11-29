@@ -149,6 +149,18 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
 51. **A spacing tie is asked, not settled**: when every reader spaces a word differently there is no majority, and
     the first reader's spacing had been taken. It is now a one-person spelling question (479 of them).
 
+## After the first live test (2026-11-29)
+
+52. **«متن نیست» on every question**, beside skip: line finders box ornaments, rules and stains too. It is an
+    answer like any other, agreed the same way; a piece settled as not text is left out of the line, and a line
+    that is all not-text has empty text and is left out of the dataset (it still counts toward its page being
+    complete).
+53. **Typing is said on the button**: «✍️ هیچ‌کدام، می‌نویسم», and «✍️ نه، می‌نویسم» on yes/no questions.
+54. **`/next` while the bot waits for typing is a skip**, so the question does not come straight back (it did).
+55. **«�» in a reading is unreadable**: Khana writes it for marks it could not decode. The converter turns such a
+    word into `[؟]`, and the import refuses a book that still has one. 144 lines were rebuilt in the live
+    database with a patch checked locally to give the same result as a fresh import; nobody had answered on them.
+
 ## For your review
 
 - `node import/preview.ts sur-esrafil 60` writes `$KOMAK_DATA/build/sur-esrafil/preview.html`: 60 questions spread

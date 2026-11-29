@@ -97,9 +97,10 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
     const pages = new Map<string, ExportLine[]>();
     for (const l of lines.filter(x => x.split === split)) (pages.get(l.page) ?? pages.set(l.page, []).get(l.page)!).push(l);
     const pageRows = [...pages].map(([page, ls]) => {
-      const settled = ls.filter(l => l.status === 'done' && l.final_text);
+      // A line settled as "not text" (an ornament) is settled with empty text: it counts, but adds no text.
+      const settled = ls.filter(l => l.status === 'done' && l.final_text !== null);
       return { page, part: ls[0].part, label: ls[0].page_label, complete: settled.length === ls.length,
-        lines: ls.length, lines_settled: settled.length, text: settled.map(l => l.final_text).join('\n'),
+        lines: ls.length, lines_settled: settled.length, text: settled.map(l => l.final_text).filter(Boolean).join('\n'),
         ...(split === 'test' ? { use: TEST_LABEL } : {}) };
     }).filter(p => p.lines_settled > 0);
     writeAtomic(join(out, split, 'pages.jsonl'), pageRows.map(p => JSON.stringify(p)).join('\n') + (pageRows.length ? '\n' : ''));

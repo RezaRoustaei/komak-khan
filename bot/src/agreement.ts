@@ -1,5 +1,6 @@
 // When is a question settled? Pure functions, so the rule can be tested and changed in one place.
 
+import { NOT_TEXT } from '../../shared/persian.ts';
 /**
  * How much a person's answer counts, from their known-answer record: 1 until they have missed some, falling
  * toward 0 as they miss more. (right + 2) / (seen + 2): a new person counts fully; 5 right of 10 counts 0.58.
@@ -39,7 +40,7 @@ export function assemble(parts: Part[], results: Map<string, string | null>): st
     if ('t' in p) { out.push(p.t); continue; }
     const r = results.get(p.task);
     if (r === undefined || r === null) return null;
-    out.push(r);
+    if (r !== NOT_TEXT) out.push(r);
   }
   return out.join(' ').replace(/\s+/g, ' ').trim();
 }

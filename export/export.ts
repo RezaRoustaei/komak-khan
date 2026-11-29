@@ -42,6 +42,7 @@ export function writeAtomic(file: string, content: string | Buffer) {
 
 /** Splits lines into the Khana training and test sets. Throws rather than let a held-out line into training. */
 export function splitForKhana(lines: ExportLine[]): { train: ExportLine[]; test: ExportLine[] } {
+  // Lines settled as "not text" have empty text and are left out: an image with no text teaches nothing here.
   const usable = lines.filter(l => l.status === 'done' && l.final_text && l.level !== 'missed');
   const train = usable.filter(l => l.split === 'train');
   const test = usable.filter(l => l.split === 'test');
@@ -65,7 +66,7 @@ export async function exportProject(project: string, remote: boolean): Promise<R
   const byPage = new Map<string, ExportLine[]>();
   for (const l of lines) (byPage.get(l.page) ?? byPage.set(l.page, []).get(l.page)!).push(l);
   for (const [page, ls] of byPage) {
-    writeAtomic(join(out, 'text', `${page}.txt`), ls.map(l => l.final_text ?? l.suggested).join('\n') + '\n');
+    writeAtomic(join(out, 'text', `${page}.txt`), ls.map(l => l.final_text ?? l.suggested).filter(t => t !== '').join('\n') + '\n');
   }
 
   writeAtomic(join(out, 'lines.jsonl'), lines.map(l => JSON.stringify({

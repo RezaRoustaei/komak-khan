@@ -39,6 +39,8 @@ const faNum = (s: string | number) => String(s).replace(/\d/g, d => FA[+d]);
  * Persian forms, which is not a difference in reading. Everything is stored in the Persian forms.
  */
 export function persianForms(s: string): string {
+  // Khana writes � for a mark it could not decode: that word is unreadable, not a reading to offer people.
+  s = s.split(/\s+/).map(w => w.includes('\uFFFD') ? '[؟]' : w).join(' ');
   return s.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/ى/g, 'ی')
     .replace(/[٠-٩]/g, c => FA[c.charCodeAt(0) - 0x660]).replace(/\s+/g, ' ').trim();
 }

@@ -89,6 +89,8 @@ export function loadBook(id: string): LoadedBook {
     seen.add(l.line);
     if (!l.readings || typeof l.readings !== 'object') problems.push(`${at}: readings must be {reader: text}`);
     if (typeof l.suggested !== 'string') problems.push(`${at}: suggested must be text`);
+    // U+FFFD is a decoding failure, never a reading; it would be offered to people as a choice.
+    if (l.readings && Object.values(l.readings).some(t => String(t).includes('\uFFFD'))) problems.push(`${at}: a reading contains � (write [؟] for an unreadable word)`);
     if (l.image && /\.(jpe?g|png)$/i.test(l.image) && !existsSync(join(dir, l.image))) problems.push(`${at}: image ${l.image} not found`);
     lines.push(l);
   });
