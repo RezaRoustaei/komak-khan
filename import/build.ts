@@ -10,8 +10,8 @@
 // same way are skipped, so a stopped build resumes where it was. The SQL only inserts rows that are not there yet
 // (by ref), so loading it again never duplicates or overwrites people's work.
 
-import { mkdirSync, existsSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdirSync, existsSync, writeFileSync, renameSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { dataDir } from '../shared/env.ts';
 import { lettersKey, inkLength } from '../shared/persian.ts';
@@ -84,6 +84,7 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
   ];
   const pagesSeen = new Map<string, number>();
   const partsSeen = new Set<string>();
+  const current = new Set<string>();   // the questions this build makes, by ref
   const byDoubt: Record<string, number> = {};
   let questions = 0, linesDone = 0, testLines = 0, testQuestions = 0;
   const lineId = (ref: string) =>
@@ -116,6 +117,7 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
     const addTask = async (kind: 'word' | 'line', ref: string, choices: string[], doubt: Doubt,
                            words?: { from: number; to: number }) => {
       const key = `${id}/${ref}.jpg`;
+      current.add(ref);
       const box = kind === 'word' ? spanBox(ink!, boxes, words!.from, words!.to) : null;
       if (write) {
         const file = join(imgDir, `${ref}.jpg`);
@@ -174,6 +176,17 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
   }
 
   if (write) {
+    // Images of questions an earlier build made and this one does not (a rule or reading changed) are removed, so
+    // the upload sends only current questions.
+    for (const ref of Object.keys(manifest)) if (!current.has(ref)) delete manifest[ref];
+    const prune = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isDirectory()) { prune(p); if (readdirSync(p).length === 0) rmdirSync(p); }
+        else if (e.name.endsWith('.jpg') && !current.has(relative(imgDir, p).split('\\').join('/').replace(/\.jpg$/, ''))) unlinkSync(p);
+      }
+    };
+    prune(imgDir);
     writeFileSync(manifestFile, JSON.stringify(manifest));
     writeFileSync(join(outDir, 'import.sql.tmp'), sql.join('\n') + '\n');
     renameSync(join(outDir, 'import.sql.tmp'), join(outDir, 'import.sql'));

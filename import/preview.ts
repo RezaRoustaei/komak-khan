@@ -17,7 +17,7 @@ const sql = readFileSync(join(dir, 'import.sql'), 'utf8');
 
 interface Q { ref: string; kind: string; doubt: string; from: string; to: string; choices: string[]; needed: number }
 const qs: Q[] = [];
-const re = /^INSERT OR IGNORE INTO tasks .*? VALUES \('([^']+)', '[^']+', \(.*?\), '(word|line)', '(\w+)', (NULL|\d+), (NULL|\d+), .*? '((?:[^']|'')*)', (\d+), \d+\);$/;
+const re = /^INSERT OR IGNORE INTO tasks .*? VALUES \('([^']+)', '[^']+', '[^']*', \(.*?\), '(word|line)', '(\w+)', (NULL|\d+), (NULL|\d+), .*? '((?:[^']|'')*)', (\d+), \d+\);$/;
 for (const line of sql.split('\n')) {
   const m = line.match(re);
   if (m) qs.push({ ref: m[1], kind: m[2], doubt: m[3], from: m[4], to: m[5], choices: JSON.parse(m[6].replace(/''/g, "'")), needed: +m[7] });

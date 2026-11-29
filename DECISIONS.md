@@ -7,9 +7,9 @@ is named. **Open** items block going live or need the owner's word.
 
 1. **Publishing the repository**: before the first push the local history was squashed into one commit, authored
    with the owner's GitHub noreply address, and a line naming the owner's other work was reworded (2026-11-29).
-2. **Takedown contact for Sur-e Esrafil**: to be the pinned GitHub issue once the repository exists. Until then
-   `takedown_contact` is empty and the import refuses the book. The issue template is in
-   `.github/ISSUE_TEMPLATE/takedown.yml`, the pinned issue's text in `notes/takedown-issue.md`.
+2. **Takedown contact** (settled 2026-11-29): the pinned issue
+   https://github.com/RezaRoustaei/komak-khan/issues/1, with the "Takedown request" template; it is in
+   `book.json`, and the book builds.
 3. **Bot token, Cloudflare account, domain.** See `DEPLOY.md`.
 
 Settled by the owner (2026-11-29): the rights note (in `book.json`); spacing-only questions off; one person

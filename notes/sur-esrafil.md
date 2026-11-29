@@ -33,8 +33,8 @@ These three issues (scan pages 53-60, 141-148 and 253-260; 1,667 lines) are Khan
 - Rights note (from the owner, shown on the site): «صور اسرافیل در سال‌های ۱۲۸۶ تا ۱۲۸۸ خورشیدی (۱۹۰۷–۱۹۰۹) منتشر
   شد و از دیرباز در مالکیت عمومی است. اینجا فقط سطرهای جداشده از اسکن نشان داده می‌شوند، برای بازخوانی همگانی.»
 - Published only line by line, as question images; never as whole pages or as a whole.
-- Takedown contact: **not yet given**; it will be the pinned GitHub issue (`notes/takedown-issue.md`). The import
-  refuses the book until `book.json` has one. A takedown removes
+- Takedown contact: the pinned issue https://github.com/RezaRoustaei/komak-khan/issues/1 (text in
+  `notes/takedown-issue.md`), in `book.json`. A takedown removes
   the images (R2) and questions; the project row stays, marked `taken_down`.
 
 ## Opening

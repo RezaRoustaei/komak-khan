@@ -10,7 +10,7 @@ Komak-khan shows single lines cut from scans of old Persian books and newspapers
 them. Every book here is one we believe may be shown: its rights note is on the site.
 
 If you think a book, or part of one, should not be here (you hold rights to it, or it shows something that
-should not be public), open a **Takedown request** with the button below (New issue → Takedown request), or
+should not be public), open a **Takedown request** with New issue → **Takedown request**, or
 comment here. Say what should be removed and why. Do not post private details; leave a way to reach you and we
 will continue privately.
 
