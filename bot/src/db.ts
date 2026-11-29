@@ -34,6 +34,7 @@ export interface User {
   awaiting_task: number | null;
   credits_name: string | null;
   writing_to_us: number;
+  answers: number;
 }
 
 /** Minutes and day number in Tehran time (UTC+3:30; Iran has had no daylight saving since 2022). */
@@ -41,6 +42,9 @@ export function tehranNow(now = Date.now()): { day: number; minute: number } {
   const m = Math.floor(now / 60000) + 210;
   return { day: Math.floor(m / 1440), minute: m % 1440 };
 }
+
+/** Questions looked at in one go when finding someone's next one. */
+const WINDOW = 12;
 
 export class Db {
   constructor(private db: D1Database) {}
@@ -95,8 +99,8 @@ export class Db {
   }
 
   async answerCount(userId: number): Promise<number> {
-    const r = await this.db.prepare(`SELECT COUNT(*) AS n FROM answers WHERE user_id = ? AND answer <> ''`)
-      .bind(userId).first<{ n: number }>();
+    // Kept on the person's row (migrations/0004): counting their answers here read all of them after every answer.
+    const r = await this.db.prepare('SELECT answers AS n FROM users WHERE id = ?').bind(userId).first<{ n: number }>();
     return r?.n ?? 0;
   }
 
@@ -136,34 +140,49 @@ export class Db {
   /**
    * The next question for a person in one project, or null. Maintainers get disputed questions first. Others
    * sometimes get a known-answer question (more often while their record is short). Otherwise the earliest open
-   * question in the book's open parts, in reading order, preferring ones others have started, so lines and pages
-   * finish one by one. Each query walks an index and stops at the first fit (see tasks_pick in the schema).
+   * question in the book's open parts, in reading order, preferring ones others have started (those nearest to
+   * settled first), so lines and pages finish one by one. Each look walks an index (tasks_pick in the schema).
    */
   async nextTask(user: User, projectId: string, maintainer: boolean, rnd = Math.random()): Promise<Task | null> {
-    const notMine = 'NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.user_id = ?2)';
     if (maintainer) {
-      const t = await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.status = 'disputed'
-          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id).first<Task>();
+      const t = await this.unseen(user.id, `t.project_id = ? AND t.status = 'disputed'`, [projectId], 3);
       if (t) return t;
     } else if (rnd < (user.known_seen < 5 ? 0.25 : 0.08)) {
       // A random known-answer question: start from a random id and take the next one the person has not seen.
-      const t = await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.known_answer IS NOT NULL
-          AND t.id >= (SELECT abs(random()) % (MAX(id) + 1) FROM tasks) AND ${notMine} ORDER BY t.id LIMIT 1`)
-        .bind(projectId, user.id).first<Task>()
-        ?? await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.known_answer IS NOT NULL
-          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id).first<Task>();
+      const known = `t.project_id = ? AND t.known_answer IS NOT NULL`;
+      const t = await this.unseen(user.id, `${known} AND t.id >= (SELECT abs(random()) % (MAX(id) + 1) FROM tasks)`, [projectId])
+        ?? await this.unseen(user.id, known, [projectId]);
       if (t) return t;
     }
-    // Only open parts, the earliest open part first; in each, questions others have started first, then fresh
-    // ones, both in reading order.
+    // Only open parts, the earliest open part first; in each, questions others have started, then fresh ones.
     for (const part of await this.openParts(projectId)) {
-      const t = await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.part = ?3
-          AND t.status = 'open' AND t.answer_count > 0 AND t.answer_count < t.answers_max AND t.known_answer IS NULL
-          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id, part).first<Task>()
-        ?? await this.db.prepare(`SELECT t.* FROM tasks t WHERE t.project_id = ?1 AND t.part = ?3
-          AND t.status = 'open' AND t.answer_count = 0 AND t.known_answer IS NULL
-          AND ${notMine} ORDER BY t.id LIMIT 1`).bind(projectId, user.id, part).first<Task>();
+      const pick = `t.project_id = ? AND t.part = ? AND t.status = 'open' AND t.answer_count = ? AND t.known_answer IS NULL`;
+      for (const n of [2, 1]) {
+        const t = await this.unseen(user.id, `${pick} AND t.answer_count < t.answers_max`, [projectId, part, n]);
+        if (t) return t;
+      }
+      // Fresh ones: only the person's own skips are in the way, so a few more windows.
+      const t = await this.unseen(user.id, pick, [projectId, part, 0], 5);
       if (t) return t;
+    }
+    return null;
+  }
+
+  /**
+   * The first question in id order matching `where` that the person has not answered or skipped, looking at no
+   * more than `windows` windows of WINDOW questions. The walk past what they have already done stays short however
+   * much that is (decision 61); if a window is all theirs, the next look (other questions, the next part) goes on.
+   */
+  private async unseen(userId: number, where: string, args: unknown[], windows = 1): Promise<Task | null> {
+    let after = -1;
+    for (let w = 0; w < windows; w++) {
+      const { results } = await this.db.prepare(`SELECT t.*, EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id
+          AND a.user_id = ?) AS mine FROM (SELECT * FROM tasks t WHERE ${where} AND t.id > ? ORDER BY t.id LIMIT ${WINDOW}) t`)
+        .bind(userId, ...args, after).all<Task & { mine: number }>();
+      const t = results.find(r => !r.mine);
+      if (t) { const { mine: _, ...task } = t; return task; }
+      if (results.length < WINDOW) return null;
+      after = results.at(-1)!.id;
     }
     return null;
   }
@@ -182,6 +201,12 @@ export class Db {
     await this.db.batch([
       this.db.prepare('UPDATE tasks SET answer_count = answer_count + 1 WHERE id = ?').bind(task.id),
       this.db.prepare('UPDATE parts SET answers = answers + 1 WHERE project_id = ? AND part = ?').bind(task.project_id, task.part),
+      this.db.prepare('UPDATE users SET answers = answers + 1 WHERE id = ?').bind(user.id),
+      // Their first answer in this book makes them one more person in it. The check stops at their first earlier
+      // answer in the book, so it reads a row or two, not their whole history.
+      this.db.prepare(`UPDATE projects SET people = people + 1 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM answers a
+          JOIN tasks t ON t.id = a.task_id WHERE a.user_id = ?2 AND t.project_id = ?1 AND a.answer <> '' AND a.task_id <> ?3)`)
+        .bind(task.project_id, user.id, task.id),
     ]);
 
     // A known-answer question only scores the person; it is already settled.
@@ -256,9 +281,7 @@ export class Db {
   async progress() {
     const { results: books } = await this.db.prepare(`SELECT pr.id, pr.title_fa, pr.title_en, pr.rights_note, pr.takedown_contact,
         SUM(pt.lines) AS lines, SUM(pt.lines_done) AS lines_done, SUM(pt.questions) AS questions,
-        SUM(pt.questions_done) AS questions_done, SUM(pt.answers) AS answers,
-        (SELECT COUNT(*) FROM users u WHERE EXISTS (SELECT 1 FROM answers a JOIN tasks t ON t.id = a.task_id
-           WHERE a.user_id = u.id AND t.project_id = pr.id AND a.answer <> '')) AS people
+        SUM(pt.questions_done) AS questions_done, SUM(pt.answers) AS answers, pr.people AS people
       FROM projects pr JOIN parts pt ON pt.project_id = pr.id WHERE pr.status = 'open'
       GROUP BY pr.id HAVING MAX(pt.open) = 1 ORDER BY pr.sort, pr.id`).all<Record<string, any>>();
     for (const b of books) b.parts = await this.partsProgress(b.id);
@@ -277,7 +300,7 @@ export class Db {
   async credits(): Promise<string[]> {
     const { results } = await this.db.prepare(`SELECT u.credits_name AS name FROM users u
         WHERE u.credits_name IS NOT NULL
-        ORDER BY (SELECT COUNT(*) FROM answers a WHERE a.user_id = u.id AND a.answer <> '') DESC LIMIT 1000`)
+        ORDER BY u.answers DESC LIMIT 1000`)
       .all<{ name: string }>();
     return results.map(r => r.name);
   }

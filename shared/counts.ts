@@ -11,3 +11,11 @@ export const RECOUNT = `UPDATE parts SET
            WHERE t.project_id = parts.project_id AND t.part = parts.part AND t.status = 'done'),
   answers = (SELECT COUNT(*) FROM tasks t JOIN answers a ON a.task_id = t.id
            WHERE t.project_id = parts.project_id AND t.part = parts.part AND a.answer <> '')`;
+
+// The same for the numbers kept about people (bot/migrations/0004_people_counts.sql): each person's answers and
+// each book's people. Reads every answer once; for /admin/recount, not for requests.
+export const RECOUNT_PEOPLE = [
+  `UPDATE users SET answers = (SELECT COUNT(*) FROM answers a WHERE a.user_id = users.id AND a.answer <> '')`,
+  `UPDATE projects SET people = (SELECT COUNT(DISTINCT a.user_id) FROM answers a JOIN tasks t ON t.id = a.task_id
+     WHERE t.project_id = projects.id AND a.answer <> '')`,
+];

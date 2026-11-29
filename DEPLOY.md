@@ -102,7 +102,13 @@ To rebuild the book folder from the raw readings (only if those change): `node i
   `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount`. It reads every line and question
   once (~100,000 rows of the 5 million a day), so not in a loop.
 - **Database changes** go in `bot/migrations/`; apply with `cd bot && npm run db:remote` before deploying the code that
-  needs them.
+  needs them. `0004` adds each person's answer total, each book's number of people and the credits index; the
+  migration fills them in, and `/admin/recount` rebuilds them along with the parts' counts.
+- **Reads**: D1's free plan allows 5 million rows read a day (reset 01:00 Berlin); over it every request fails
+  (error 1101) until the reset. `npx wrangler d1 info komak-khan` shows the last 24 hours; `npx wrangler d1 insights
+  komak-khan --timePeriod 1d --sort-by reads` the heaviest queries. In the Worker's logs (`npx wrangler tail`), each
+  request says what it read, and `OVER READ BUDGET` names a query that should not be that costly (decision 61). The
+  Workers Paid plan ($5 a month, 25 billion reads a month) removes the daily stop.
 - **Messages from people** (`/contact`, the site's "پیام به ما") arrive in your Telegram chat with the bot as
   «✉️ پیام تازه #u…». Reply to that message (Telegram's Reply) and the bot sends your answer to them. When the command
   menu changes (a new command), run `/admin/setup` again (section 4).

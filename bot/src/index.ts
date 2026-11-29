@@ -3,8 +3,9 @@
 import { Bot } from './bot.ts';
 import { sendDaily } from './daily.ts';
 import { Db } from './db.ts';
-import { RECOUNT } from '../../shared/counts.ts';
+import { RECOUNT, RECOUNT_PEOPLE } from '../../shared/counts.ts';
 import { TelegramError, type Update } from './telegram.ts';
+import { metered, report, type Tally } from './metered.ts';
 
 export interface Env {
   DB: D1Database;
@@ -22,16 +23,24 @@ export default {
     const url = new URL(req.url);
     const path = url.pathname;
 
-    if (path === '/telegram' && req.method === 'POST') return telegram(req, env);
-    if (path === '/api/progress' && req.method === 'GET') return progress(env);
+    // Admin routes may read everything on purpose (a recount); everything else is held to the read budget.
     if (path.startsWith('/admin/')) return admin(req, env, url);
+    const tally: Tally = { rows: 0, queries: 0 };
+    const m = { ...env, DB: metered(env.DB, tally) };
+    try {
+      if (path === '/telegram' && req.method === 'POST') return await telegram(req, m);
+      if (path === '/api/progress' && req.method === 'GET') return await progress(m);
+    } finally {
+      if (tally.queries) report(path, tally);
+    }
     if (path.startsWith('/media/') && req.method === 'GET') return media(path, env);
     if (env.ASSETS) return env.ASSETS.fetch(req);
     return new Response('not found', { status: 404 });
   },
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(sendDaily(env));
+    const tally: Tally = { rows: 0, queries: 0 };
+    ctx.waitUntil(sendDaily({ ...env, DB: metered(env.DB, tally) }).finally(() => report('daily', tally)));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -93,7 +102,7 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname;
   // Rebuilds each part's progress counts from the tables, after a hand edit of tasks or lines (DEPLOY.md).
   if (path === '/admin/recount' && req.method === 'POST') {
-    await env.DB.prepare(RECOUNT).run();
+    await env.DB.batch([RECOUNT, ...RECOUNT_PEOPLE].map(q => env.DB.prepare(q)));
     await env.DB.prepare(`DELETE FROM site_cache`).run();
     return new Response('ok');
   }
@@ -132,7 +141,11 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
     return Response.json(await new Bot(env).setup(url.origin));
   }
   if (path === '/admin/daily' && req.method === 'POST') {
-    return Response.json({ sent: await sendDaily(env) });
+    // The same run the cron makes, so held to the same budget.
+    const tally: Tally = { rows: 0, queries: 0 };
+    const sent = await sendDaily({ ...env, DB: metered(env.DB, tally) });
+    report('daily', tally);
+    return Response.json({ sent });
   }
   return new Response('not found', { status: 404 });
 }

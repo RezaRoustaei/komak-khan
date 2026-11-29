@@ -357,7 +357,7 @@ export class Bot {
 /** A person as the bot sees them before anything about them is stored. */
 function blankUser(id: number): User {
   return { id, known_seen: 0, known_right: 0, project_id: null, daily_count: null, daily_minute: null,
-    batch_left: null, daily_sent_day: null, awaiting_task: null, credits_name: null, writing_to_us: 0 };
+    batch_left: null, daily_sent_day: null, awaiting_task: null, credits_name: null, writing_to_us: 0, answers: 0 };
 }
 
 function shuffle<T>(xs: T[]): T[] {

@@ -181,6 +181,22 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     scans or material, or help otherwise. "Write to us" runs through the bot (`/contact`, or the site's button):
     the person's next message is copied to the maintainers, tagged `#u<id>`, and a maintainer's reply to it goes back
     through the bot. Only an on/off flag is kept; any command cancels it. The owner's own account stays private.
+60. **No count that grows with people is computed per request** (migrations/0004): each person's answer total and
+    each book's number of people are kept and added to as answers come in, like the parts' counts (decision 57).
+    Before, the milestone thanks counted all of a person's answers after each answer (2,000 answers meant 2,000
+    rows read for the next one), the site counted every person per book, and the credits counted every named
+    person's answers. On the free plan's 5 million reads a day, a few keen volunteers alone could stop the bot.
+    `/admin/recount` rebuilds these too. Every request now reads a handful of rows, whatever the size of the crowd.
+61. **Every request is held to a read budget** (`bot/src/metered.ts`): the Worker counts the rows each request reads
+    and logs it; over 200 rows (1,500 for the site's numbers, worked out at most every ten minutes) it logs
+    `OVER READ BUDGET` with the heaviest query. The simulation fails on that line, after first filling the database
+    with 400 more people and one volunteer who has answered every question, so a query whose cost grows with the
+    data is caught before it ships. Admin routes (a recount) are exempt. To keep within it, finding someone's next
+    question now looks at small windows of 12 questions instead of walking past everything they have answered or
+    skipped (a keen volunteer far ahead of others made that walk grow with their history), prefers questions
+    nearest to settled, and the credits list walks an index of named people only. A separate counting service
+    (Railway) was considered and not built: a second copy of the numbers that can drift, and one more thing that can
+    go down, for no fewer reads than keeping the counts in D1 as answers arrive.
 
 ## For your review
 

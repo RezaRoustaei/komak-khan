@@ -166,7 +166,7 @@ try {
   const task1 = sql(`SELECT * FROM tasks WHERE id = ${t1}`)[0];
   ok(task1.tg_file_id?.startsWith('file-'), "Telegram's file id is kept for the next send");
   ok(JSON.stringify(Object.keys(sql('SELECT * FROM users WHERE id = 1')[0]).sort()) ===
-     JSON.stringify(['awaiting_task', 'batch_left', 'credits_name', 'daily_count', 'daily_minute', 'daily_sent_day', 'id', 'known_seen', 'known_right', 'project_id', 'writing_to_us'].sort()),
+     JSON.stringify(['answers', 'awaiting_task', 'batch_left', 'credits_name', 'daily_count', 'daily_minute', 'daily_sent_day', 'id', 'known_seen', 'known_right', 'project_id', 'writing_to_us'].sort()),
      'the user row holds only the allowed fields');
 
   console.log('agreement');
@@ -295,8 +295,13 @@ try {
      'every question so far came from the open issue 6, though issue 1 comes earlier in the book');
   let res = await fetch(`${BASE}/admin/parts/sur-esrafil/1?open=1`, { method: 'POST', headers: { 'x-admin-secret': ADMIN } });
   ok(res.ok && sql(`SELECT open FROM parts WHERE project_id = 'sur-esrafil' AND part = '1'`)[0].open === 1, 'a maintainer opens issue 1');
-  await say(50, '/next'); c = take();
-  const t50 = sql(`SELECT part FROM tasks WHERE id = ${taskIdOf(lastPhoto(c)!)}`)[0];
+  // A newcomer gets a known-answer question one time in four, from anywhere in the book; skip past those.
+  let t50: any;
+  for (let i = 0; i < 8; i++) {
+    await say(50, '/next'); c = take();
+    t50 = sql(`SELECT part, known_answer FROM tasks WHERE id = ${taskIdOf(lastPhoto(c)!)}`)[0];
+    if (t50.known_answer === null) break;
+  }
   ok(t50.part === '1', 'and its questions are asked first, in reading order');
   await say(50, '/me'); c = take();
   ok(c[0].body.text.includes('شمارهٔ ۶') && c[0].body.text.includes('شمارهٔ ۱'), '/me shows progress per open issue');
@@ -352,11 +357,13 @@ try {
   const v2 = await (await fetch(BASE + '/api/progress')).json() as any;
   ok(v1.as_of && v1.as_of === v2.as_of, 'the site reuses its numbers for a while instead of counting on every visit');
   // The counts the bot kept as answers came in must equal a recount from the tables.
-  const counts = () => sql(`SELECT project_id, part, lines, lines_done, questions, questions_done, answers FROM parts ORDER BY project_id, part`);
+  const counts = () => [sql(`SELECT project_id, part, lines, lines_done, questions, questions_done, answers FROM parts ORDER BY project_id, part`),
+    sql(`SELECT id, answers FROM users ORDER BY id`), sql(`SELECT id, people FROM projects ORDER BY id`)];
   const kept = counts();
   const rc = await fetch(BASE + '/admin/recount', { method: 'POST', headers: { 'x-admin-secret': ADMIN } });
-  ok(rc.ok && JSON.stringify(kept) === JSON.stringify(counts()) && kept.some(r => r.answers > 0 && r.questions_done > 0 && r.lines_done > 0),
-     'progress counts kept as answers come in match a recount');
+  ok(rc.ok && JSON.stringify(kept) === JSON.stringify(counts()) && kept[0].some((r: any) => r.answers > 0 && r.questions_done > 0 && r.lines_done > 0)
+     && kept[1].some((r: any) => r.answers > 0) && kept[2].some((r: any) => r.people > 0),
+     'counts kept as answers come in (parts, each person, each book) match a recount');
   const prog = await (await fetch(BASE + '/api/progress')).json() as any;
   const se = prog.projects.find((p: any) => p.id === 'sur-esrafil');
   ok(se.parts.length === 1 && se.parts[0].part === '6' && se.parts[0].lines_done > 0, 'the site gets progress per open issue');
@@ -389,6 +396,40 @@ try {
   let again = '';
   try { await exportDataset('sur-esrafil', { remote: false, version: 'sim' }); } catch (e) { again = (e as Error).message; }
   ok(again.includes('never rewritten'), 'a finished version is never rewritten');
+
+  console.log('read budget');
+  // A busy day: 400 more people, and one keen volunteer among them. A query that
+  // counts or scans answers now reads thousands of rows and breaks the budget; one that walks an index does not.
+  const nTasks = sql('SELECT COUNT(*) n FROM tasks')[0].n;
+  sql(`WITH RECURSIVE u(id) AS (SELECT 100000 UNION ALL SELECT id + 1 FROM u WHERE id < 100399)
+       INSERT INTO users (id, answers) SELECT id, ${nTasks} FROM u`);
+  // Everyone has seen the known-answer questions; the keen one has answered (or skipped) everything else too. Other
+  // questions stay as they are: they close after two or three answers.
+  sql(`INSERT INTO answers (task_id, user_id, answer, answered_at) SELECT t.id, u.id, 'x', 0 FROM tasks t, users u
+       WHERE u.id >= 100000 AND (t.known_answer IS NOT NULL OR u.id = 100000)`);
+  sql(`UPDATE users SET credits_name = 'n' || id WHERE id BETWEEN 100000 AND 100299`);
+  const padded = sql('SELECT COUNT(*) n FROM answers')[0].n;
+  sql(`UPDATE answers SET answer = '' WHERE user_id = 100000 AND task_id = (SELECT MIN(task_id) FROM answers WHERE user_id = 100000)`);
+  sql('DELETE FROM site_cache');
+  const busyFrom = devLog.length;
+  await (await fetch(BASE + '/api/progress')).json();
+  for (const who of [100000, 51]) {
+    await say(who, '/next'); c = take();
+    const q = lastPhoto(c);
+    if (q) await press(who, q.body.reply_markup.inline_keyboard[0][0].callback_data);
+    await say(who, '/me');
+  }
+  take();
+  ok(padded > nTasks, `the database now holds ${padded} answers, ${nTasks} of them from one person`);
+  await new Promise(r => setTimeout(r, 500));   // let the last log lines arrive
+  const reads = [...devLog.matchAll(/reads: (\S+) (\d+) rows/g)].map(m => ({ what: m[1], rows: Number(m[2]) }));
+  const most = new Map<string, number>();
+  for (const r of reads) most.set(r.what, Math.max(most.get(r.what) ?? 0, r.rows));
+  console.log('      most rows read in one request:', JSON.stringify(Object.fromEntries(most)));
+  const busy = [...devLog.slice(busyFrom).matchAll(/reads: (\S+) (\d+) rows/g)].map(m => `${m[1]} ${m[2]}`);
+  console.log('      on the busy day:', busy.join(', '));
+  ok(reads.length > 50 && reads.some(r => r.rows > 0), 'every request reports the rows it read');
+  ok(!devLog.includes('OVER READ BUDGET'), `no request reads more than the budget: ${devLog.match(/OVER READ BUDGET.*/)?.[0] ?? ''}`);
 
   console.log(`\nall ${checks} checks passed`);
 } catch (e) {
