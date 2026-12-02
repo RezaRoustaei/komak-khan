@@ -251,6 +251,27 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
 70. **The robot reader** (`design/robot2.png`, the owner's woodcut-style drawing) replaced the old reader picture,
     turned into the same black ink on transparent as the pen and the bundle.
 
+## Fable, the live update and the export marks (2026-12-02)
+
+71. **Fable is the fifth reader of Sur-e Esrafil**, stored verbatim (its «word؟» flags, Arabic ك, printer's errors
+    as printed): `import/prepare/add-reader.ts`, details in `notes/sur-esrafil.md`. The agreement level ignores ؟
+    flags and counts ک/گ and dashes or brackets as marks. The owner said go to the 755 changes of `suggested` where
+    the majority of Claude, Gemini and Fable on the letters differed from it.
+72. **A live book is updated in place, never re-imported** (`import/update.ts`): only lines nobody has worked on
+    are re-planned, in one SQL update that keeps every answer; tried on a copy first. Shipped 2026-12-02 ~03:07
+    Berlin, with a pause message before and an all-clear after (`tools/broadcast.ts`). ک/گ-only differences now go
+    to people.
+73. **p194's Turkish verse stays out of Khana's exports** (owner, 2026-12-01): book.json `not_for_khana` lists the
+    59 lines; the text keeps them. The server's nightly open answers (`bot/src/open.ts`) do not read book.json and
+    must learn this before issue 23 opens (GitHub issue #2).
+74. **People answer by sense, not ink** (owner: "people are scoring what is the correct thing, not what it's
+    typed"), and the owner judged a hint in the bot too late. So the exports keep the lines where people chose
+    between ک and گ and mark them `gaf_by_people` (owner chose this); Khana's training decides. 504 questions on 498
+    lines differ only in ک/گ.
+75. **The edition list (printer's errors) is parked** (owner: "log this for later. no time now. but don't lose
+    it"): 1,575 proposals from Fable's ؟ flags, kept outside the repository with the plan for picking it up.
+    Nothing is written to the book without the owner's go.
+
 ## For your review
 
 - `node import/preview.ts sur-esrafil 60` writes `$KOMAK_DATA/build/sur-esrafil/preview.html`: 60 questions spread
