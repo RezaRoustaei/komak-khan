@@ -14,7 +14,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Database, type Sql, type Statement } from './src/sqlite.ts';
 import { Files } from './src/files.ts';
-import { handle, scheduled, type Env, type Host } from './src/index.ts';
+import { handle, refreshOpen, scheduled, type Env, type Host } from './src/index.ts';
 import { migrate } from './src/migrate.ts';
 
 const BOT = dirname(fileURLToPath(import.meta.url));
@@ -149,7 +149,7 @@ const BODY_LIMIT = 200 * 1024 * 1024;   // an SQL dump of the whole database fit
 async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `${req.headers['x-forwarded-proto'] ?? 'http'}://${req.headers.host ?? 'localhost'}`);
   if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/admin/')
-      && !url.pathname.startsWith('/media/') && url.pathname !== '/healthz') {
+      && !url.pathname.startsWith('/media/') && !url.pathname.startsWith('/open/') && url.pathname !== '/healthz') {
     const file = sitePath(url.pathname);
     if (!file) { res.writeHead(404).end('not found'); return; }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'public, max-age=300' });
@@ -200,6 +200,7 @@ async function quarter(): Promise<void> {
   const now = new Date();
   if (now.getUTCHours() === 0 && now.getUTCMinutes() < 15) {
     try { nightlyBackup(); } catch (err) { console.error('backup', err); }
+    await refreshOpen(env).catch(err => console.error('open files', err));
   }
 }
 function nextQuarter(): void {
@@ -207,6 +208,8 @@ function nextQuarter(): void {
   setTimeout(() => { quarter().catch(err => console.error('quarter', err)); nextQuarter(); }, ms - (Date.now() % ms) + 1000);
 }
 nextQuarter();
+// The open files at start-up too, so a fresh deploy (or a new volume) has them before the first night.
+setTimeout(() => { refreshOpen(env).catch(err => console.error('open files', err)); }, 5000).unref();
 
 // Railway stops a deployment with SIGTERM: finish what is in hand, then close the database cleanly.
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

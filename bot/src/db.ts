@@ -245,6 +245,70 @@ export class Db {
     return true;
   }
 
+  /**
+   * Takes back a person's answer (a misclick), so they can give another: every count it moved goes back, and the
+   * question's outcome is worked out again from the answers left, which can reopen it and its line. Returns
+   * false if they have no answer to this question. Known-answer scores that others got from a maintainer's
+   * answer meanwhile stay as they are.
+   */
+  async undo(userId: number, task: Task, maintainer: boolean): Promise<boolean> {
+    const mine = await this.db.prepare('SELECT answer FROM answers WHERE task_id = ? AND user_id = ?')
+      .bind(task.id, userId).first<{ answer: string }>();
+    if (!mine) return false;
+    await this.db.batch([
+      this.db.prepare('DELETE FROM answers WHERE task_id = ? AND user_id = ?').bind(task.id, userId),
+      this.db.prepare('INSERT OR IGNORE INTO redo (user_id, task_id) VALUES (?, ?)').bind(userId, task.id),
+    ]);
+    if (mine.answer === '') return true;   // a skip moved no counts
+    await this.db.batch([
+      this.db.prepare('UPDATE tasks SET answer_count = answer_count - 1 WHERE id = ?').bind(task.id),
+      this.db.prepare('UPDATE parts SET answers = answers - 1 WHERE project_id = ? AND part = ?').bind(task.project_id, task.part),
+      this.db.prepare('UPDATE users SET answers = answers - 1 WHERE id = ?').bind(userId),
+      // No answer left in this book: one person fewer in it. Stops at their first other answer in the book.
+      this.db.prepare(`UPDATE projects SET people = people - 1 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM answers a
+          JOIN tasks t ON t.id = a.task_id WHERE a.user_id = ?2 AND t.project_id = ?1 AND a.answer <> '')`)
+        .bind(task.project_id, userId),
+    ]);
+
+    if (task.known_answer !== null && !maintainer) {
+      const right = cleanTyped(mine.answer) === cleanTyped(task.known_answer) ? 1 : 0;
+      await this.db.prepare(`UPDATE users SET known_seen = MAX(0, known_seen - 1), known_right = MAX(0, known_right - ?)
+          WHERE id = ?`).bind(right, userId).run();
+      return true;
+    }
+    // A maintainer's answer made the question a known-answer check; taking it back makes it an ordinary one again.
+    if (maintainer) await this.db.prepare('UPDATE tasks SET known_answer = NULL WHERE id = ?').bind(task.id).run();
+    const { results } = await this.db.prepare(
+      `SELECT a.answer, u.known_seen, u.known_right FROM answers a JOIN users u ON u.id = a.user_id WHERE a.task_id = ?`,
+    ).bind(task.id).all<{ answer: string; known_seen: number; known_right: number }>();
+    const outcome = decide(results.map(r => ({ answer: r.answer, weight: weight(r.known_seen, r.known_right) })),
+      task.answers_needed, task.answers_max);
+    const result = outcome.status === 'done' ? outcome.result : null;
+    await this.db.batch([
+      this.db.prepare(`UPDATE parts SET questions_done = questions_done + (?3 = 'done')
+          - ((SELECT status FROM tasks WHERE id = ?4) = 'done') WHERE project_id = ?1 AND part = ?2`)
+        .bind(task.project_id, task.part, outcome.status, task.id),
+      this.db.prepare('UPDATE tasks SET status = ?, result = ? WHERE id = ?').bind(outcome.status, result, task.id),
+    ]);
+    if (outcome.status === 'done') await this.finishLine(task.line_id);
+    else {
+      // The line is no longer settled: it loses its final text and leaves the part's count of finished lines.
+      await this.db.batch([
+        this.db.prepare(`UPDATE parts SET lines_done = lines_done - 1
+            WHERE (project_id, part) = (SELECT p.project_id, COALESCE(p.part, '') FROM lines l JOIN pages p ON p.id = l.page_id WHERE l.id = ?1)
+              AND (SELECT status FROM lines WHERE id = ?1) = 'done'`).bind(task.line_id),
+        this.db.prepare(`UPDATE lines SET final_text = NULL, status = 'open' WHERE id = ? AND status = 'done'`).bind(task.line_id),
+      ]);
+    }
+    return true;
+  }
+
+  /** Whether this answer replaces one taken back (and forgets that it was). */
+  async takeRedo(userId: number, taskId: number): Promise<boolean> {
+    const r = await this.db.prepare('DELETE FROM redo WHERE user_id = ? AND task_id = ?').bind(userId, taskId).run();
+    return r.meta.changes > 0;
+  }
+
   /** Writes the line's final text if every question on it is settled. */
   async finishLine(lineId: number): Promise<void> {
     const line = await this.db.prepare('SELECT parts FROM lines WHERE id = ?').bind(lineId).first<{ parts: string }>();
@@ -281,7 +345,7 @@ export class Db {
    * totals cover the whole book, closed parts too; each open part has its own.
    */
   async progress() {
-    const { results: books } = await this.db.prepare(`SELECT pr.id, pr.title_fa, pr.title_en, pr.rights_note, pr.takedown_contact,
+    const { results: books } = await this.db.prepare(`SELECT pr.id, pr.title_fa, pr.title_en, pr.about_fa, pr.rights_note, pr.takedown_contact,
         SUM(pt.lines) AS lines, SUM(pt.lines_done) AS lines_done, SUM(pt.questions) AS questions,
         SUM(pt.questions_done) AS questions_done, SUM(pt.answers) AS answers, pr.people AS people
       FROM projects pr JOIN parts pt ON pt.project_id = pr.id WHERE pr.status = 'open'

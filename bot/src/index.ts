@@ -6,6 +6,7 @@ import { sendDaily } from './daily.ts';
 import { Db } from './db.ts';
 import { RECOUNT, RECOUNT_PEOPLE } from '../../shared/counts.ts';
 import { TelegramError, type Update } from './telegram.ts';
+import { writeOpen } from './open.ts';
 import { T } from './text.ts';
 import type { Sql } from './sqlite.ts';
 import type { Files } from './files.ts';
@@ -47,6 +48,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     });
   }
   if (path.startsWith('/media/') && req.method === 'GET') return media(path, env);
+  if (path.startsWith('/open/') && req.method === 'GET') return open(path, env);
   if (path.startsWith('/admin/')) return admin(req, env, url);
   if (path === '/healthz') return new Response('ok');
   return new Response('not found', { status: 404 });
@@ -93,6 +95,37 @@ async function media(path: string, env: Env): Promise<Response> {
   return new Response(obj.body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });
 }
 
+const OPEN_TYPES: Record<string, string> = {
+  txt: 'text/plain; charset=utf-8', jsonl: 'application/jsonl; charset=utf-8', json: 'application/json', zip: 'application/zip',
+};
+
+/**
+ * What is already open (open.ts): each book's answers (a zip with the images, and a JSONL), the page's index, and
+ * the image of a question people have settled (shown on the page beside the text it became). Nothing else.
+ */
+async function open(path: string, env: Env): Promise<Response> {
+  const name = path.slice('/open/'.length);
+  const q = /^q\/(\d+)\.jpg$/.exec(name);
+  if (q) {
+    const task = await env.DB.prepare(`SELECT image_key FROM tasks WHERE id = ? AND status = 'done'`).bind(Number(q[1]))
+      .first<{ image_key: string | null }>();
+    const obj = task?.image_key ? await env.IMAGES.get(task.image_key) : null;
+    if (!obj) return new Response('not found', { status: 404 });
+    return new Response(obj.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400' } });
+  }
+  const m = /^[a-z0-9.-]+\.(txt|jsonl|json|zip)$/.exec(name);
+  const obj = m && !name.includes('..') ? await env.IMAGES.get(`open/${name}`) : null;
+  if (!m || !obj) return new Response('not found', { status: 404 });
+  const headers: Record<string, string> = { 'content-type': OPEN_TYPES[m[1]], 'cache-control': 'public, max-age=300' };
+  if (m[1] !== 'json') headers['content-disposition'] = `${m[1] === 'txt' ? 'inline' : 'attachment'}; filename="${name}"`;
+  return new Response(obj.body, { headers });
+}
+
+/** Writes the open files again (open.ts). */
+export async function refreshOpen(env: Env) {
+  return writeOpen(env.DB, env.IMAGES);
+}
+
 /**
  * The site's numbers, kept in site_cache for ten minutes so a visit reads one row. They come from the kept counts
  * (decision 57), so working them out reads a row per part and per named person. `as_of` says when.
@@ -125,7 +158,10 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
   // Question images: PUT uploads one, HEAD says whether it is there (the upload script skips those).
   if (path.startsWith('/admin/images/')) {
     const key = decodeURIComponent(path.slice('/admin/images/'.length));
-    if (!/^[a-z0-9-]+\/[A-Za-z0-9/_.-]+\.(jpg|png|webp)$/.test(key) || key.includes('..')) return new Response('bad key', { status: 400 });
+    // open/ is the server's own (open.ts): nothing is put there by hand.
+    if (!/^[a-z0-9-]+\/[A-Za-z0-9/_.-]+\.(jpg|png|webp)$/.test(key) || key.includes('..') || key.startsWith('open/')) {
+      return new Response('bad key', { status: 400 });
+    }
     if (req.method === 'HEAD') return new Response(null, { status: (await env.IMAGES.head(key)) ? 200 : 404 });
     if (req.method === 'PUT') {
       await env.IMAGES.put(key, await req.arrayBuffer());
@@ -149,6 +185,9 @@ async function admin(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (path === '/admin/setup' && req.method === 'POST') {
     return Response.json(await new Bot(env).setup(url.origin, url.searchParams.get('keep') === '1'));
+  }
+  if (path === '/admin/open' && req.method === 'POST') {
+    return Response.json(await refreshOpen(env));
   }
   if (path === '/admin/daily' && req.method === 'POST') {
     return Response.json({ sent: await sendDaily(env) });

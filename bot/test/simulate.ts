@@ -9,7 +9,7 @@
 
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { rmSync, writeFileSync, existsSync, readFileSync, mkdtempSync, mkdirSync, symlinkSync, copyFileSync, readdirSync } from 'node:fs';
+import { rmSync, writeFileSync, existsSync, readFileSync, mkdtempSync, mkdirSync, symlinkSync, copyFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,7 +68,10 @@ function makeBook(id: string, rows: string[], profile: object) {
   mkdirSync(dir, { recursive: true });
   symlinkSync(join(realBook, 'images'), join(dir, 'images'));
   writeFileSync(join(dir, 'lines.jsonl'), rows.join('\n') + '\n');
-  writeFileSync(join(dir, 'book.json'), JSON.stringify({ ...realProfile, id, ...profile }));
+  // Only the lines copied here: the real book's not_for_khana names pages these test books do not have.
+  const kept = new Set(rows.map(r => JSON.parse(r).line));
+  const notForKhana = (realProfile.not_for_khana ?? []).filter((r: string) => kept.has(r));
+  writeFileSync(join(dir, 'book.json'), JSON.stringify({ ...realProfile, id, not_for_khana: notForKhana, ...profile }));
   if (id === 'sur-esrafil') copyFileSync(join(realBook, 'dataset-card.md'), join(dir, 'dataset-card.md'));
 }
 const onPages = (pages: string[]) => allLines.filter(l => pages.includes(JSON.parse(l).page));
@@ -123,6 +126,10 @@ const say = (user: number, text: string) =>
   update({ message: { message_id: 1, chat: { id: user, type: 'private' }, from: { id: user }, text } });
 const press = (user: number, data: string, caption = 'q') =>
   update({ callback_query: { id: 'cb', from: { id: user }, data, message: { message_id: 1, chat: { id: user, type: 'private' }, caption } } });
+// A button under a photo (a question), as Telegram sends it: undo edits that photo in place.
+const pressPhoto = (user: number, data: string, caption = 'q') =>
+  update({ callback_query: { id: 'cb', from: { id: user }, data, message: { message_id: 1, chat: { id: user, type: 'private' }, caption,
+    photo: [{ file_id: 'f', width: 900, height: 200 }] } } });
 const take = () => { const c = calls; calls = []; return c; };
 const lastPhoto = (cs: Call[]) => cs.filter(c => c.method === 'sendPhoto').at(-1)!;
 const taskIdOf = (c: Call) => Number(c.body.reply_markup.inline_keyboard[0][0].callback_data.split(':')[1]);
@@ -267,6 +274,36 @@ try {
   ok(fin.status === 'done' && fin.final_text.includes(JSON.parse(lineTask.choices)[0]), 'settling its last question writes the line\'s final text');
   console.log('     ', line.suggested, '→', fin.final_text);
 
+  console.log('undo');
+  const partOf = () => sql(`SELECT lines_done, questions_done, answers FROM parts WHERE project_id = 'sur-esrafil' AND part = '6'`)[0];
+  const partBefore = partOf();
+  const answers21 = sql('SELECT answers FROM users WHERE id = 21')[0].answers;
+  await pressPhoto(21, `u:${lineTask.id}`); c = take();
+  const reopened = sql(`SELECT l.status, l.final_text, t.status AS ts FROM lines l JOIN tasks t ON t.line_id = l.id WHERE l.id = ${line.id}`)[0];
+  ok(reopened.status === 'open' && reopened.final_text === null && reopened.ts === 'open', 'undo takes the answer back and reopens the question and its line');
+  const after = partOf();
+  ok(after.lines_done === partBefore.lines_done - 1 && after.questions_done === partBefore.questions_done - 1 && after.answers === partBefore.answers - 1
+     && sql('SELECT answers FROM users WHERE id = 21')[0].answers === answers21 - 1, 'and every count it moved goes back');
+  const edit = c.find(x => x.method === 'editMessageCaption');
+  ok(edit && edit.body.reply_markup.inline_keyboard.flat().some((b: any) => b.callback_data === `a:${lineTask.id}:0`)
+     && !c.some(x => x.method === 'sendPhoto'), 'the same question gets its choices back, in place, and nothing new is sent');
+  await pressPhoto(21, `a:${lineTask.id}:0`); c = take();
+  ok(sql(`SELECT status FROM lines WHERE id = ${line.id}`)[0].status === 'done' && JSON.stringify(partOf()) === JSON.stringify(partBefore)
+     && !c.some(x => x.method === 'sendPhoto'), 'answering again settles it once more, without bringing another question');
+  await pressPhoto(21, `u:${lineTask.id}`); take();
+  await pressPhoto(21, `u:${lineTask.id}`); c = take();
+  ok(c.some(x => x.method === 'answerCallbackQuery' && x.body.text), 'undo with nothing to take back is refused politely');
+  await say(21, '/next'); c = take();
+  ok(lastPhoto(c), 'a question taken back and left unanswered does not stop the next one');
+
+  await press(3, `u:${tt.id}`); c = take();
+  ok(c.some(x => x.method === 'editMessageText') && taskIdOf(lastPhoto(c)) === tt.id, 'undo of a typed answer asks the question again below it');
+  if (lt2) {
+    await pressPhoto(MAINTAINER, `u:${lt2.id}`); take();
+    st = sql(`SELECT status, known_answer FROM tasks WHERE id = ${lt2.id}`)[0];
+    ok(st.status === 'disputed' && st.known_answer === null, "a maintainer's undo makes the question an ordinary one again, as the answers left decide");
+  }
+
   console.log('daily');
   await say(5, '/daily');
   c = take();
@@ -376,6 +413,43 @@ try {
   ok(se.lines === onPages(['p11', 'p12', 'p53', 'p54', 'p55', 'p56']).length && se.lines_done > 0 && prog.credits.includes('مریم') && prog.as_of,
      'progress comes from the database, dated, with credits names only');
   console.log('     ', JSON.stringify(se));
+
+  console.log('open answers');
+  const openIdx = await (await admin('/admin/open')).json() as any;
+  const seOpen = openIdx.books.find((b: any) => b.id === 'sur-esrafil');
+  const settled = sql(`SELECT t.id, t.result, pg.split FROM tasks t JOIN lines l ON l.id = t.line_id JOIN pages pg ON pg.id = l.page_id
+    WHERE t.project_id = 'sur-esrafil' AND t.status = 'done'`);
+  ok(seOpen && seOpen.questions === settled.length && settled.length > 0, 'every question people settled is published, nightly, with no hand step');
+  const jl = (await (await fetch(BASE + seOpen.jsonl)).text()).trim().split('\n').map(l => JSON.parse(l));
+  const machineOnly = sql(`SELECT l.final_text FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = 'sur-esrafil'
+    AND l.status = 'done' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id) AND length(l.final_text) > 12 LIMIT 20`);
+  const jlText = JSON.stringify(jl);
+  ok(jl.length === settled.length && !jl.some((r: any) => 'choices' in r || 'readings' in r) && !machineOnly.some((r: any) => jlText.includes(r.final_text)),
+     "only people's answers: no machine readings, no lines the machines settled alone");
+  ok(jl.every((r: any) => r.split === 'train' || r.split === 'test')
+     && jl.filter((r: any) => r.split === 'test').length === settled.filter((t: any) => t.split === 'test').length, 'each answer says whether it is held out');
+  const zipRes = await fetch(BASE + seOpen.zip);
+  const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+  const zipDir = join(TMP, 'unzipped');
+  mkdirSync(zipDir, { recursive: true });
+  writeFileSync(join(zipDir, 'a.zip'), zipBuf);
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('unzip', ['-q', '-o', join(zipDir, 'a.zip'), '-d', zipDir]);
+  const zTrain = readFileSync(join(zipDir, 'train.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+  const zTest = readFileSync(join(zipDir, 'test.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+  ok(zipRes.ok && existsSync(join(zipDir, 'LICENSE')) && readFileSync(join(zipDir, 'README.md'), 'utf8').includes('do not')
+     && zTrain.every((r: any) => r.split === 'train' && (!r.image || r.image.startsWith('images/train/')))
+     && zTest.every((r: any) => r.split === 'test' && (!r.image || r.image.startsWith('images/test/')))
+     && [...zTrain, ...zTest].filter((r: any) => r.image).every((r: any) => statSync(join(zipDir, r.image)).size > 500),
+     'the zip opens, with its licence and card, every image in it, held-out answers kept apart');
+  const idx = await (await fetch(BASE + '/open/index.json')).json() as any;
+  ok(idx.fresh.length > 0 && idx.fresh.every((f: any) => f.text && f.answer), 'the page gets the lines people settled lately');
+  const qImg = await fetch(`${BASE}/open/q/${idx.fresh[0].task}.jpg`);
+  const openTask = sql(`SELECT id FROM tasks WHERE status = 'open' AND image_key IS NOT NULL LIMIT 1`)[0].id;
+  ok(qImg.ok && (await qImg.arrayBuffer()).byteLength > 1000 && (await fetch(`${BASE}/open/q/${openTask}.jpg`)).status === 404,
+     'a settled question\'s image is public; an open one\'s is not');
+  ok((await fetch(BASE + '/open/..%2Fkomak-khan.sqlite')).status === 404 && (await fetch(BASE + '/open/sur-esrafil/p53/x.jpg')).status === 404
+     && (await admin('/admin/images/open%2Fsur-esrafil-answers.zip', 'x', 'PUT')).status === 400, 'nothing else can be reached, and nothing put under open/ by hand');
 
   console.log('open dataset');
   const { exportDataset } = await import('../../export/dataset.ts');

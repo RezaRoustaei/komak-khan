@@ -221,6 +221,36 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     `tools/sql.ts` (reads on a read-only connection). The data came over from D1 with wrangler's export, with
     Telegram's webhook removed for the minutes in between so no update was dropped.
 
+## The site, undo and open answers (2026-11-29/30)
+
+64. **Cloudflare is gone**: the Worker, the D1 database and the R2 bucket were deleted (the bucket on 2026-11-30,
+    once an expiry rule had emptied it). Nothing of Komak-khan is left on Cloudflare.
+65. **The hero is a canvas story of one real line** (`site/js/story.js`, Sur-e Esrafil issue 2, line p24-050): the
+    machines read it with a confidence per word, doubt the boxed word, offer readings, one is chosen, and the line
+    falls into 0s and 1s and comes back typed. The owner's choices: the real scan made a little yellow, no sweep
+    line, the pink box stays, digits all in ink, the typed line drawn crisp in Amiri. The line image is not in the
+    repository: it is on the volume, served at `/media/line-p24-050.jpg`. It sits on one card with its source, so it
+    reads as one thing.
+66. **Undo** (migration 0005): every answered question keeps one button, «↩️ برگرداندن». It takes the answer back,
+    returns every count it moved, works the question's outcome out again (which can reopen the question and its
+    line), and puts the choices back on the same message. The answer given again does not count toward a /daily
+    batch or bring another question (table `redo`). A maintainer's undo clears the known answer theirs had made;
+    reliability scores others got from it meanwhile stay.
+67. **Only people's work is published, and the server does it** (owner: "all we need to publicize are what people
+    contribute and not what we paid for"): every night and at start-up, `bot/src/open.ts` writes each open book's
+    settled questions, as the image shown and the agreed reading, to `/open/<book>-answers.zip` and `.jsonl`, held-out
+    questions apart as test. Machine readings and lines the machines settled alone are not published. Files in
+    `open/` the run did not write are removed. A fuller dataset version made by hand
+    (`export/dataset.ts`) was put up for an hour and withdrawn for this reason.
+68. **The page shows, rather than promises, that the data is open**: a link under the button with the live count of
+    solved questions, the latest lines people settled (question image and the line it became), and the download
+    files. Wording is the owner's: headline «دیجیتال کردن متن‌های چاپی فارسی», their intro and three steps,
+    «بدون نیاز به ثبت‌نام · پاسخ‌ها با مجوز CC0 در دسترس عموم قرار دارند», «تمامی داده‌ها و متون آزاد و رایگان‌اند».
+69. **Komak-khan first, Sur-e Esrafil as its first active project**: a «پروژه‌های فعال» section with a card per open
+    project, and a section on Khana, whose button goes to the message chat until Khana's site exists.
+70. **The robot reader** (`design/robot2.png`, the owner's woodcut-style drawing) replaced the old reader picture,
+    turned into the same black ink on transparent as the pen and the bundle.
+
 ## For your review
 
 - `node import/preview.ts sur-esrafil 60` writes `$KOMAK_DATA/build/sur-esrafil/preview.html`: 60 questions spread

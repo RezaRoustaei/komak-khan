@@ -87,10 +87,19 @@ export class Telegram {
     return this.call<Message>('sendPhoto', form);
   }
 
-  /** Replaces a photo message's caption and removes its buttons, so an answered question cannot be answered twice. */
-  closeQuestion(chatId: number, messageId: number, caption: string) {
+  /**
+   * Replaces a photo message's caption and buttons: an answered question loses its choices (so it cannot be
+   * answered twice) and keeps only "undo"; undo puts the choices back.
+   */
+  editQuestion(chatId: number, messageId: number, caption: string, keyboard: Keyboard = []) {
     return this.call('editMessageCaption', {
-      chat_id: chatId, message_id: messageId, caption, reply_markup: { inline_keyboard: [] },
+      chat_id: chatId, message_id: messageId, caption, reply_markup: { inline_keyboard: keyboard },
+    });
+  }
+
+  editText(chatId: number, messageId: number, text: string, keyboard: Keyboard = []) {
+    return this.call('editMessageText', {
+      chat_id: chatId, message_id: messageId, text, reply_markup: { inline_keyboard: keyboard },
     });
   }
 

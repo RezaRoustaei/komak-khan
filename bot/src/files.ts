@@ -1,7 +1,7 @@
 // Question images and the site's few images, as files under one folder on the server's disk (the volume). Keys
 // look like `sur-esrafil/p11/p11-003.jpg`; Telegram keeps its own copy after the first send of each.
 
-import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, rmSync, createReadStream } from 'node:fs';
+import { mkdirSync, existsSync, readdirSync, readFileSync, writeFileSync, renameSync, rmSync, createReadStream } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -18,6 +18,13 @@ export class Files {
     return p;
   }
 
+  /** Where a key lives on disk, for files written in pieces (the open answers' zip). */
+  local(key: string): string {
+    const p = this.path(key);
+    mkdirSync(dirname(p), { recursive: true });
+    return p;
+  }
+
   async get(key: string): Promise<Stored | null> {
     const p = this.path(key);
     if (!existsSync(p)) return null;
@@ -28,6 +35,12 @@ export class Files {
   }
 
   async head(key: string): Promise<boolean> { return existsSync(this.path(key)); }
+
+  /** File names directly in a folder (no sub-folders), e.g. the uploaded datasets in open/. */
+  async list(folder: string): Promise<string[]> {
+    const p = this.path(folder);
+    return existsSync(p) ? readdirSync(p, { withFileTypes: true }).filter(d => d.isFile() && !d.name.endsWith('.part')).map(d => d.name) : [];
+  }
 
   /** Written to a temporary name first, so a half-finished upload is never served. */
   async put(key: string, data: ArrayBuffer): Promise<void> {

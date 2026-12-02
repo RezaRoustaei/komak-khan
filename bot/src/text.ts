@@ -46,6 +46,9 @@ export const T = {
   answered: (a: string) => `✓ ${a}`,
   skipped: '— رد شد',
   alreadyAnswered: 'این را قبلاً جواب داده‌اید.',
+  undo: '↩️ برگرداندن',
+  undone: '↩️ پاسخ برگشت. دوباره جواب بدهید:',
+  nothingToUndo: 'پاسخی برای برگرداندن نیست.',
   noMoreTasks: 'فعلاً پرسشی نمانده! ممنون. به‌زودی پرسش‌های تازه می‌رسند.',
   milestone: (n: number) => `${fa(n)} پرسش! دستتان درد نکند. 🌱`,
 

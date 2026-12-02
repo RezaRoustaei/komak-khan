@@ -11,6 +11,7 @@ const DAILY_COUNTS = [3, 5, 10, 20];
 const DAILY_TIMES = [8 * 60, 12 * 60, 17 * 60, 21 * 60];   // Tehran time
 const MAX_TYPED = { word: 80, line: 300 };
 const CREDITS_NAME_MAX = 40;
+const undoKb = (taskId: number): Keyboard => [[{ text: T.undo, callback_data: `u:${taskId}` }]];
 
 export class Bot {
   readonly tg: Telegram;
@@ -145,6 +146,7 @@ export class Bot {
         return;
       }
       case 'a': return this.onChoice(q, Number(a), b);
+      case 'u': return this.onUndo(q, Number(a));
       case 'd': {
         await this.db.ensureUser(chatId);
         await this.tg.ack(q.id);
@@ -185,11 +187,33 @@ export class Bot {
     const fresh = await this.db.answer(user, task, answer, false, this.maintainers.has(chatId));
     await this.tg.ack(q.id, fresh ? undefined : T.alreadyAnswered);
     if (q.message) {
-      await this.tg.closeQuestion(chatId, q.message.message_id, `${caption}\n\n${answer === NOT_TEXT ? T.notTextAnswered : answer ? T.answered(answer) : T.skipped}`)
+      const said = answer === NOT_TEXT ? T.notTextAnswered : answer ? T.answered(answer) : T.skipped;
+      await this.tg.editQuestion(chatId, q.message.message_id, `${caption}\n\n${said}`, undoKb(task.id))
         .catch(() => {});   // the message may be too old to edit; the answer is already saved
     }
     if (user.awaiting_task) await this.db.setAwaiting(chatId, null);
-    if (fresh) await this.afterAnswer(user, answer !== '');
+    // An answer given again after undo replaces the first: the next question was already sent with that one.
+    if (fresh && !await this.db.takeRedo(chatId, task.id)) await this.afterAnswer(user, answer !== '');
+  }
+
+  /** "Undo" under an answered question: takes the answer back and asks the same question again, in place. */
+  private async onUndo(q: CallbackQuery, taskId: number): Promise<void> {
+    const chatId = q.from.id;
+    const task = await this.db.task(taskId);
+    if (!task || !await this.db.undo(chatId, task, this.maintainers.has(chatId))) {
+      await this.tg.ack(q.id, T.nothingToUndo);
+      return;
+    }
+    await this.tg.ack(q.id);
+    const { caption, kb, typeIt } = this.question(task);
+    if (q.message?.photo) {
+      await this.tg.editQuestion(chatId, q.message.message_id, caption, kb);
+      if (typeIt) await this.db.setAwaiting(chatId, task.id);
+    } else {
+      // A typed answer was confirmed in a text message: the question comes again as a photo below it.
+      if (q.message) await this.tg.editText(chatId, q.message.message_id, T.undone).catch(() => {});
+      await this.sendTask(chatId, task, true);
+    }
   }
 
   private async onTyped(user: User, text: string): Promise<void> {
@@ -202,8 +226,8 @@ export class Bot {
       return;
     }
     const fresh = await this.db.answer(user, task, text, true, this.maintainers.has(user.id));
-    await this.tg.send(user.id, fresh ? T.answered(text) : T.alreadyAnswered);
-    if (fresh) await this.afterAnswer(user, true);
+    await this.tg.send(user.id, fresh ? T.answered(text) : T.alreadyAnswered, fresh ? undoKb(task.id) : undefined);
+    if (fresh && !await this.db.takeRedo(user.id, task.id)) await this.afterAnswer(user, true);
   }
 
   /** Thanks at milestones, the /daily batch count, then the next question. */
@@ -263,30 +287,34 @@ export class Bot {
     return false;
   }
 
-  private async sendTask(chatId: number, task: Task): Promise<boolean> {
+  /** A question's caption and buttons; `typeIt` when there is nothing to choose and the reply is typed. */
+  private question(task: Task): { caption: string; kb: Keyboard; typeIt: boolean } {
     const choices = JSON.parse(task.choices) as string[];
     const skipBtn = { text: T.skip, callback_data: `a:${task.id}:s` };
     const noneBtn = { text: T.noneOfThese, callback_data: `a:${task.id}:n` };
     // Every question can be answered "not text": line finders also box ornaments, rules and stains.
     const lastRow = [{ text: T.notText, callback_data: `a:${task.id}:x` }, skipBtn];
-    let caption: string;
-    let kb: Keyboard;
-    if (choices.length === 0) {
-      caption = T.askType;
-      kb = [lastRow];
+    if (choices.length === 0) return { caption: T.askType, kb: [lastRow], typeIt: true };
+    if (choices.length === 1) {
+      return { caption: task.kind === 'line' ? T.askConfirmLine(choices[0]) : T.askConfirm(choices[0]), typeIt: false,
+        kb: [[{ text: T.yes, callback_data: `a:${task.id}:0` }], [{ ...noneBtn, text: T.noSomethingElse }], lastRow] };
+    }
+    if (task.kind === 'line') {
+      return { caption: `${T.askLine}\n\n${choices.map((c, i) => `${fa(i + 1)}. ${c}`).join('\n\n')}`, typeIt: false,
+        kb: [choices.map((_, i) => ({ text: fa(i + 1), callback_data: `a:${task.id}:${i}` })), [noneBtn], lastRow] };
+    }
+    return { caption: (task.word_to ?? 0) - (task.word_from ?? 0) > 1 ? T.askWords : T.askWord, typeIt: false,
+      kb: [...choices.map((c, i) => [{ text: c, callback_data: `a:${task.id}:${i}` }]), [noneBtn], lastRow] };
+  }
+
+  /** Sends a question. `again` after undo; otherwise a question coming afresh forgets any earlier undo of it. */
+  private async sendTask(chatId: number, task: Task, again = false): Promise<boolean> {
+    const { caption, kb, typeIt } = this.question(task);
+    if (!again) await this.db.takeRedo(chatId, task.id);
+    if (typeIt) {
       await this.db.ensureUser(chatId);   // the typed reply must find who it answers
       await this.db.setAwaiting(chatId, task.id);
-    } else if (choices.length === 1) {
-      caption = task.kind === 'line' ? T.askConfirmLine(choices[0]) : T.askConfirm(choices[0]);
-      kb = [[{ text: T.yes, callback_data: `a:${task.id}:0` }], [{ ...noneBtn, text: T.noSomethingElse }], lastRow];
-    } else if (task.kind === 'line') {
-      caption = `${T.askLine}\n\n${choices.map((c, i) => `${fa(i + 1)}. ${c}`).join('\n\n')}`;
-      kb = [choices.map((_, i) => ({ text: fa(i + 1), callback_data: `a:${task.id}:${i}` })), [noneBtn], lastRow];
-    } else {
-      caption = (task.word_to ?? 0) - (task.word_from ?? 0) > 1 ? T.askWords : T.askWord;
-      kb = [...choices.map((c, i) => [{ text: c, callback_data: `a:${task.id}:${i}` }]), [noneBtn], lastRow];
     }
-
     if (task.tg_file_id) {
       await this.tg.sendPhoto(chatId, task.tg_file_id, caption, kb);
       return true;

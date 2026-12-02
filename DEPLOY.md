@@ -105,6 +105,10 @@ To rebuild the book folder from the raw readings (only if those change): `node i
   ```
 
   Part names are as in `lines.jsonl` (`1` … `32`, `7-8`, `y1` … `y3`).
+- **Open answers** (on the site, automatic): every night, and at each start-up, the server writes each open book's
+  settled questions, people's answers only (the image shown and the agreed reading), to
+  `/open/<book>-answers.zip` and `.jsonl`; the landing page lists them. To write them now:
+  `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/open`.
 - **Open dataset**: `node export/dataset.ts sur-esrafil --remote` → `$KOMAK_DATA/dataset/sur-esrafil/<date>/`, with
   its card, CC0 licence, `train/` and `test/` (evaluation only). Needs `dataset-card.md` in the book folder. A
   finished version is never rewritten; give `--version` to name another.
@@ -137,6 +141,7 @@ To rebuild the book folder from the raw readings (only if those change): `node i
   node tools/sql.ts "
     UPDATE users SET awaiting_task = NULL WHERE awaiting_task IN (SELECT id FROM tasks WHERE project_id = '<project>');
     DELETE FROM answers WHERE task_id IN (SELECT id FROM tasks WHERE project_id = '<project>');
+    DELETE FROM redo WHERE task_id IN (SELECT id FROM tasks WHERE project_id = '<project>');
     DELETE FROM tasks WHERE project_id = '<project>';
     UPDATE projects SET status = 'taken_down' WHERE id = '<project>';"
   curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount
