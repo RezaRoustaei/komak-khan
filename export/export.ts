@@ -51,10 +51,13 @@ export function writeAtomic(file: string, content: string | Buffer) {
   renameSync(file + '.tmp', file);
 }
 
-/** Splits lines into the Khana training and test sets. Throws rather than let a held-out line into training. */
-export function splitForKhana(lines: ExportLine[]): { train: ExportLine[]; test: ExportLine[] } {
+/**
+ * Splits lines into the Khana training and test sets. Lines in `notForKhana` (book.json; e.g. p194's Turkish verse,
+ * which Khana flags rather than reads) go in neither: they stay in the text only.
+ */
+export function splitForKhana(lines: ExportLine[], notForKhana: Set<string>): { train: ExportLine[]; test: ExportLine[] } {
   // Lines settled as "not text" have empty text and are left out: an image with no text teaches nothing here.
-  const usable = lines.filter(l => l.status === 'done' && l.final_text && l.level !== 'missed');
+  const usable = lines.filter(l => l.status === 'done' && l.final_text && l.level !== 'missed' && !notForKhana.has(l.ref));
   const train = usable.filter(l => l.split === 'train');
   const test = usable.filter(l => l.split === 'test');
   return { train, test };
@@ -85,7 +88,7 @@ export async function exportProject(project: string, remote: boolean): Promise<R
     readings: l.readings ? JSON.parse(l.readings) : {},
   })).join('\n') + '\n');
 
-  const { train, test } = splitForKhana(lines);
+  const { train, test } = splitForKhana(lines, notForKhana(project));
   const { images, sourceSplit } = await lineImages(project, new Set([...train, ...test].map(l => l.ref)));
   // A second, independent check: the book folder's own held-out parts must agree with the database's mark.
   const leaked = train.filter(l => sourceSplit.get(l.ref) !== 'train');
@@ -120,11 +123,17 @@ From the ${remote ? 'live' : 'local'} Komak-khan database.
   identical, the rest checked by people).
 - text/: each page's best text. Lines not yet agreed appear as the machines' suggested text; lines.jsonl says which.
 - train.jsonl: ${counts.train} agreed lines for training. test.jsonl: ${counts.test} agreed lines from held-out pages.
+  Lines book.json lists in not_for_khana (another language, for example) are in the text but in neither.
 - disputed.jsonl: ${counts.disputed} questions people did not agree on.
 
 **Held out:** everything in test.jsonl and images/test/ is test data. It must never be used to train Khana.
 `);
   return counts;
+}
+
+/** The lines book.json keeps out of every Khana export, read from the book folder. */
+export function notForKhana(project: string): Set<string> {
+  return new Set(loadBook(project).book.not_for_khana ?? []);
 }
 
 /**

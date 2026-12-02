@@ -40,3 +40,12 @@ test('a held-out part with no lines is refused (it would hold nothing out)', () 
 test('a line ref used twice is refused', () => {
   assert.ok(book(good, [line('1', 'l1'), line('2', 'l1')]).problems.some(p => p.includes('twice')));
 });
+
+test('levels: unsure marks are no difference; ک/گ and dashes count as marks', async () => {
+  const { levelOf } = await import('./build.ts');
+  const img = 'images/x.jpg';
+  assert.equal(levelOf({ image: img, readings: { a: 'کلمه؟ دیگر', b: 'کلمه دیگر' } }), 'all');
+  assert.equal(levelOf({ image: img, readings: { a: 'گفت — بلی', b: 'کفت - بلی', c: '( کفت ) بلی' } }), 'marks');
+  assert.equal(levelOf({ image: img, readings: { a: 'وقتی', b: 'وقتی؟', c: 'وقعی' } }), 'two');
+  assert.equal(levelOf({ image: img, readings: { a: 'وقتی', b: 'وقعی' } }), 'differ');
+});

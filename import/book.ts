@@ -20,6 +20,7 @@ export interface Book {
   answers_max: number;        // most people asked before such a question is called disputed
   ask_spacing: boolean;       // ask about differences only in spaces or half-spaces? false: the majority decides
   held_out_parts: string[];   // parts (issues, volumes) kept for testing Khana: never training data
+  not_for_khana?: string[];   // lines kept in the text but in no Khana export, train or test (e.g. another language)
   open_parts?: string[];      // parts open to people when first imported; later opened and closed by a maintainer
 }
 
@@ -99,6 +100,9 @@ export function loadBook(id: string): LoadedBook {
   // A held-out part that no line belongs to is almost surely a typo, and would hold nothing out.
   const parts = new Set(lines.map(l => l.part));
   for (const p of book.held_out_parts ?? []) if (!parts.has(p)) problems.push(`held-out part "${p}" has no lines`);
+  if (book.not_for_khana !== undefined && (!Array.isArray(book.not_for_khana) || book.not_for_khana.some(r => typeof r !== 'string'))) {
+    problems.push('not_for_khana must be a list of line refs (strings)');
+  } else for (const r of book.not_for_khana ?? []) if (!seen.has(r)) problems.push(`not_for_khana line "${r}" does not exist`);
   if (book.open_parts !== undefined && (!Array.isArray(book.open_parts) || book.open_parts.some(p => typeof p !== 'string'))) {
     problems.push('open_parts must be a list of part names (strings)');
   } else for (const p of book.open_parts ?? []) if (!parts.has(p)) problems.push(`open part "${p}" has no lines`);

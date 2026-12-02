@@ -40,6 +40,25 @@ export function lettersKey(text: string): string {
   return key(text).replace(/\s+/g, '');
 }
 
+/** A line as a reader read it, without its "unsure" marks: every word's trailing ؟ dropped, spaces collapsed. */
+export function withoutUnsure(text: string): string {
+  return words(text).map(stripUnsure).join(' ');
+}
+
+/** The letters key of a whole line, with every word's "unsure" mark dropped (lettersKey alone drops only the last). */
+export function readingKey(text: string): string {
+  return lettersKey(withoutUnsure(text));
+}
+
+// Differences that count as marks, not letters, when deciding how far readers agree on a line: گ against ک (the
+// stroke of گ often does not print, and readers write what they think the type was) and dashes and brackets.
+const MARK_LIKE = /[-‐-―_()[\]{}«»﴾﴿]/g;
+
+/** readingKey that also ignores ک/گ and dashes and brackets: two readings with the same marksKey differ in marks only. */
+export function marksKey(text: string): string {
+  return readingKey(text).replace(/گ/g, 'ک').replace(MARK_LIKE, '');
+}
+
 /** Splits a line into words. Punctuation stays attached as printed; spaces inside brackets are not words. */
 export function words(text: string): string[] {
   return text.trim().split(/\s+/).filter(w => w.length > 0);

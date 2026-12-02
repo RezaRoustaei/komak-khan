@@ -50,6 +50,8 @@ $KOMAK_DATA/books/<id>/
 - `ask_spacing`: whether readings that differ only in spaces or half-spaces become questions; `false` takes the
   reading most machines gave.
 - `held_out_parts`: the `part` values kept as Khana's test set. Their lines are only ever exported as test data.
+- `not_for_khana` (optional): line refs kept in the text but left out of every Khana export, training and test
+  (for example lines in a language Khana does not read).
 - `open_parts` (optional): the parts open to people when the book is first imported; the others wait until a
   maintainer opens them (DEPLOY.md). A big book is worked through a part at a time.
 

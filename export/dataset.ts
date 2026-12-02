@@ -22,7 +22,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { dataDir } from '../shared/env.ts';
 import { bookDir, loadBook } from '../import/book.ts';
-import { query, writeAtomic, lineImages, splitForKhana, type ExportLine } from './export.ts';
+import { query, writeAtomic, lineImages, splitForKhana, notForKhana, type ExportLine } from './export.ts';
 
 /** Sections a dataset card must have, so nobody publishes data without saying what it is and where it falls short. */
 export const CARD_SECTIONS = ['What it is', 'Source', 'How it was made', 'Limits', 'Licence'];
@@ -69,7 +69,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
       AND EXISTS (SELECT 1 FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.user_id = u.id AND t.project_id = '${q}' AND a.answer <> '')
       ORDER BY u.answers DESC`, opts.remote);
 
-  const { train, test } = splitForKhana(lines);
+  const { train, test } = splitForKhana(lines, notForKhana(id));
   const { images, sourceSplit } = await lineImages(id, new Set([...train, ...test].map(l => l.ref)));
   const leaked = train.filter(l => sourceSplit.get(l.ref) !== 'train');
   if (leaked.length) throw new Error(`held-out lines would reach train/: ${leaked.slice(0, 5).map(l => l.ref).join(', ')}`);

@@ -10,11 +10,18 @@
 import { lettersKey, words } from '../../shared/persian.ts';
 import { alignWords } from '../align.ts';
 
-function bigrams(s: string): Map<string, number> {
+const bigramCache = new Map<string, Map<string, number>>();
+
+/** Letter pairs of a text (cached: the same row texts are compared with many lines). */
+export function bigrams(s: string): Map<string, number> {
+  const hit = bigramCache.get(s);
+  if (hit) return hit;
   const k = [...lettersKey(s)];
   const m = new Map<string, number>();
   for (let i = 0; i + 1 < k.length; i++) { const b = k[i] + k[i + 1]; m.set(b, (m.get(b) ?? 0) + 1); }
   if (k.length === 1) m.set(k[0], 1);
+  if (bigramCache.size > 200_000) bigramCache.clear();
+  bigramCache.set(s, m);
   return m;
 }
 

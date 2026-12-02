@@ -15,7 +15,7 @@ import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { dataDir } from '../shared/env.ts';
 import { RECOUNT } from '../shared/counts.ts';
-import { lettersKey, inkLength } from '../shared/persian.ts';
+import { inkLength, marksKey, withoutUnsure } from '../shared/persian.ts';
 import { planLine, type Doubt } from './align.ts';
 import { measureInk, wordBoxes, spanBox, wordImage, lineImage as drawLine } from './box.ts';
 import { loadBook, lineImage, splitOf, type Book, type BookLine } from './book.ts';
@@ -43,20 +43,138 @@ function shuffle<T>(items: T[], seed: string): T[] {
   return out;
 }
 
-/** How far the machine readings agree, for the record: all the same, marks only, a majority, or none. */
-function levelOf(line: BookLine): string {
+/**
+ * How far the machine readings agree, for the record: all the same, marks only, a majority, or none. Readers'
+ * "unsure" marks are not differences; ک/گ, dashes and brackets count as marks (shared/persian.ts, marksKey).
+ */
+export function levelOf(line: Pick<BookLine, 'image' | 'readings'>): string {
   if (!line.image) return 'missed';
-  const texts = Object.values(line.readings).filter(t => t.trim() !== '');
+  const texts = Object.values(line.readings).filter(t => t.trim() !== '').map(withoutUnsure);
   if (texts.length >= 2 && new Set(texts).size === 1) return 'all';
-  const keys = texts.map(lettersKey);
+  const keys = texts.map(marksKey);
   if (texts.length >= 2 && new Set(keys).size === 1) return 'marks';
   const counts = new Map<string, number>();
   for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
   return Math.max(0, ...counts.values()) >= 2 ? 'two' : 'differ';
 }
 
-const q = (v: string | number | null | undefined): string =>
+/** One question as the import makes it. Its image is drawn only when asked for (`draw`). */
+export interface PlannedTask {
+  ref: string;                 // e.g. 'sur-esrafil/p53-017/w1'
+  kind: 'word' | 'line';
+  doubt: Doubt;
+  word_from: number | null; word_to: number | null;
+  box_x0: number | null; box_x1: number | null;   // fractions of the image width
+  image_key: string;           // e.g. 'sur-esrafil/p53-017/w1.jpg'
+  choices: string[];           // in the order shown
+  answers_needed: number; answers_max: number;
+  drawing: string;             // which drawing the image is, so a changed box is redrawn
+  draw: () => Promise<Buffer>;
+}
+
+export type LinePart = { t: string } | { task: string };
+
+/** One line as the import makes it: its row in `lines` and its questions. */
+export interface PlannedLine {
+  line: BookLine;
+  sort: number;
+  split: 'train' | 'test';
+  width: number | null; height: number | null;
+  level: string;
+  parts: LinePart[];
+  finalText: string | null;
+  status: 'open' | 'done' | 'skipped';
+  tasks: PlannedTask[];
+}
+
+/** Works out every line's questions from the book folder, line by line, without writing anything. */
+export async function* planLines(id: string, book: Book, lines: BookLine[], dir: string): AsyncGenerator<PlannedLine> {
+  for (const [sort, line] of lines.entries()) {
+    const split = splitOf(book, line);
+    const image = lineImage(dir, line);
+    // Letter forms are folded for the questions only: a reader stored verbatim (Fable writes the Arabic ك the type
+    // shows) must not offer «یك» beside «یک», which look the same to people. ک and گ are not folded: they are letters.
+    const readings = Object.entries(line.readings).map(([reader, text]) => ({ reader, text: foldForms(text) }));
+    const plan = image ? planLine(line.suggested, readings) : null;
+    const ink = image ? await measureInk(image) : null;
+    const boxes = plan && ink ? wordBoxes(ink, plan.pivot.map(w => Math.max(1, inkLength(w)))) : [];
+    const parts: LinePart[] = [];
+    const tasks: PlannedTask[] = [];
+    const addTask = (kind: 'word' | 'line', ref: string, choices: string[], doubt: Doubt,
+                     words?: { from: number; to: number }) => {
+      const box = kind === 'word' ? spanBox(ink!, boxes, words!.from, words!.to) : null;
+      const [needed, max] = answersFor(doubt, book);
+      tasks.push({
+        ref: `${id}/${ref}`, kind, doubt,
+        word_from: words?.from ?? null, word_to: words?.to ?? null,
+        box_x0: box ? +(box.x0 / ink!.width).toFixed(4) : null, box_x1: box ? +(box.x1 / ink!.width).toFixed(4) : null,
+        image_key: `${id}/${ref}.jpg`, choices: shuffle(choices, ref), answers_needed: needed, answers_max: max,
+        drawing: createHash('sha1').update(image!).update(JSON.stringify([kind, box])).digest('hex').slice(0, 16),
+        draw: () => kind === 'word' ? wordImage(image!, ink!, box!) : drawLine(image!, ink!),
+      });
+      parts.push({ task: `${id}/${ref}` });
+    };
+
+    if (!plan) {
+      parts.push({ t: line.suggested });
+    } else if (plan.wholeLine) {
+      addTask('line', `${line.line}/line`, plan.wholeLine.choices, plan.wholeLine.doubt);
+    } else {
+      for (const piece of plan.pieces) {
+        // Spacing-only differences can be settled by the majority instead of asking (book setting), but only
+        // where there is one: a tie (each reader spacing it differently) is still asked.
+        const v = piece.votes ?? [];
+        if (piece.agreed === undefined && !book.ask_spacing && piece.doubt === 'marks' &&
+            new Set(piece.choices!.map(c => c.replace(/[\s‌]/g, ''))).size === 1 && v[0] > (v[1] ?? 0)) {
+          piece.agreed = piece.choices![0];   // choices are ordered by how many readers gave them
+        }
+        if (piece.agreed !== undefined) {
+          const last = parts[parts.length - 1];
+          if (last && 't' in last) last.t += ' ' + piece.agreed; else parts.push({ t: piece.agreed });
+        } else {
+          addTask('word', `${line.line}/w${piece.from}`, piece.choices!, piece.doubt!, piece);
+        }
+      }
+    }
+    const done = plan !== null && tasks.length === 0;
+    yield {
+      line, sort, split, width: ink?.width ?? null, height: ink?.height ?? null, level: levelOf(line), parts,
+      finalText: done ? parts.map(x => 't' in x ? x.t : '').join(' ') : null,
+      status: !plan ? 'skipped' : done ? 'done' : 'open', tasks,
+    };
+  }
+}
+
+/** Writes a question's image into `imgDir` unless the same drawing is already there; updates the manifest. */
+export async function writeImage(imgDir: string, manifest: Record<string, string>, t: PlannedTask): Promise<void> {
+  const ref = t.image_key.slice(t.image_key.indexOf('/') + 1).replace(/\.jpg$/, '');
+  const file = join(imgDir, `${ref}.jpg`);
+  if (existsSync(file) && manifest[ref] === t.drawing) return;
+  const img = await t.draw();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file + '.tmp', img);
+  renameSync(file + '.tmp', file);   // a half-written image never looks finished
+  manifest[ref] = t.drawing;
+}
+
+/** Arabic letter forms to Persian ones (ك ي ى), nothing else. */
+export const foldForms = (s: string) => s.replace(/ك/g, 'ک').replace(/[يى]/g, 'ی');
+
+export const q = (v: string | number | null | undefined): string =>
   v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${v.replace(/'/g, "''")}'`;
+
+/** The id of a book's line, by its ref, as an SQL expression. */
+export const lineIdSql = (id: string, ref: string) =>
+  `(SELECT l.id FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = ${q(id)} AND l.ref = ${q(ref)})`;
+
+export const taskColumns = '(ref, project_id, part, line_id, kind, doubt, word_from, word_to, box_x0, box_x1, image_key, choices, answers_needed, answers_max)';
+
+/** A planned question's values for `taskColumns`, with the line id given as an SQL expression. */
+export function taskValues(t: PlannedTask, part: string, lineIdExpr: string): string {
+  const project = t.ref.slice(0, t.ref.indexOf('/'));
+  const frac = (x: number | null) => x === null ? 'NULL' : x.toFixed(4);
+  return `(${q(t.ref)}, ${q(project)}, ${q(part)}, ${lineIdExpr}, ${q(t.kind)}, ${q(t.doubt)}, ${q(t.word_from)}, ${q(t.word_to)}, ${frac(t.box_x0)}, ${frac(t.box_x1)}, ${q(t.image_key)}, ${q(JSON.stringify(t.choices))}, ${t.answers_needed}, ${t.answers_max})`;
+}
 
 export interface BuildResult {
   lines: number; questions: number; outDir: string; problems: string[];
@@ -85,14 +203,13 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
   ];
   const pagesSeen = new Map<string, number>();
   const partsSeen = new Set<string>();
-  const current = new Set<string>();   // the questions this build makes, by ref
+  const current = new Set<string>();   // the questions this build makes, by ref (without the book id)
   const byDoubt: Record<string, number> = {};
   let questions = 0, linesDone = 0, testLines = 0, testQuestions = 0;
-  const lineId = (ref: string) =>
-    `(SELECT l.id FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = ${q(id)} AND l.ref = ${q(ref)})`;
+  const lineId = (ref: string) => lineIdSql(id, ref);
 
-  for (const [sort, line] of lines.entries()) {
-    const split = splitOf(book, line);
+  for await (const pl of planLines(id, book, lines, dir)) {
+    const { line, sort, split } = pl;
     if (split === 'test') testLines++;
     const part = line.part ?? '';
     if (!partsSeen.has(part)) {
@@ -106,70 +223,19 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
       pagesSeen.set(line.page, pagesSeen.size);
       sql.push(`INSERT OR IGNORE INTO pages (project_id, ref, part, part_page, label_fa, split, sort) VALUES (${q(id)}, ${q(line.page)}, ${q(line.part)}, ${q(line.part_page)}, ${q(line.page_label)}, ${q(split)}, ${pagesSeen.get(line.page)});`);
     }
-
-    const image = lineImage(dir, line);
-    const readings = Object.entries(line.readings).map(([reader, text]) => ({ reader, text }));
-    const plan = image ? planLine(line.suggested, readings) : null;
-    const ink = image ? await measureInk(image) : null;
-    const boxes = plan && ink ? wordBoxes(ink, plan.pivot.map(w => Math.max(1, inkLength(w)))) : [];
-    type Part = { t: string } | { task: string };
-    const parts: Part[] = [];
-    const tasks: string[] = [];
-    const addTask = async (kind: 'word' | 'line', ref: string, choices: string[], doubt: Doubt,
-                           words?: { from: number; to: number }) => {
-      const key = `${id}/${ref}.jpg`;
-      current.add(ref);
-      const box = kind === 'word' ? spanBox(ink!, boxes, words!.from, words!.to) : null;
-      if (write) {
-        const file = join(imgDir, `${ref}.jpg`);
-        const drawing = createHash('sha1').update(image!).update(JSON.stringify([kind, box])).digest('hex').slice(0, 16);
-        if (!existsSync(file) || manifest[ref] !== drawing) {
-          const img = kind === 'word' ? await wordImage(image!, ink!, box!) : await drawLine(image!, ink!);
-          mkdirSync(dirname(file), { recursive: true });
-          writeFileSync(file + '.tmp', img);
-          renameSync(file + '.tmp', file);   // a half-written image never looks finished
-          manifest[ref] = drawing;
-        }
-      }
-      const [needed, max] = answersFor(doubt, book);
-      tasks.push(`INSERT OR IGNORE INTO tasks (ref, project_id, part, line_id, kind, doubt, word_from, word_to, box_x0, box_x1, image_key, choices, answers_needed, answers_max) VALUES (${q(`${id}/${ref}`)}, ${q(id)}, ${q(part)}, ${lineId(line.line)}, ${q(kind)}, ${q(doubt)}, ${q(words?.from)}, ${q(words?.to)}, ${box ? (box.x0 / ink!.width).toFixed(4) : 'NULL'}, ${box ? (box.x1 / ink!.width).toFixed(4) : 'NULL'}, ${q(key)}, ${q(JSON.stringify(shuffle(choices, ref)))}, ${needed}, ${max});`);
-      parts.push({ task: `${id}/${ref}` });
-      byDoubt[`${kind}:${doubt}`] = (byDoubt[`${kind}:${doubt}`] ?? 0) + 1;
+    for (const t of pl.tasks) {
+      current.add(t.ref.slice(id.length + 1));
+      if (write) await writeImage(imgDir, manifest, t);
+      byDoubt[`${t.kind}:${t.doubt}`] = (byDoubt[`${t.kind}:${t.doubt}`] ?? 0) + 1;
       questions++;
       if (split === 'test') testQuestions++;
-    };
-
-    if (!plan) {
-      parts.push({ t: line.suggested });
-    } else if (plan.wholeLine) {
-      await addTask('line', `${line.line}/line`, plan.wholeLine.choices, plan.wholeLine.doubt);
-    } else {
-      for (const piece of plan.pieces) {
-        // Spacing-only differences can be settled by the majority instead of asking (book setting), but only
-        // where there is one: a tie (each reader spacing it differently) is still asked.
-        const v = piece.votes ?? [];
-        if (piece.agreed === undefined && !book.ask_spacing && piece.doubt === 'marks' &&
-            new Set(piece.choices!.map(c => c.replace(/[\s‌]/g, ''))).size === 1 && v[0] > (v[1] ?? 0)) {
-          piece.agreed = piece.choices![0];   // choices are ordered by how many readers gave them
-        }
-        if (piece.agreed !== undefined) {
-          const last = parts[parts.length - 1];
-          if (last && 't' in last) last.t += ' ' + piece.agreed; else parts.push({ t: piece.agreed });
-        } else {
-          await addTask('word', `${line.line}/w${piece.from}`, piece.choices!, piece.doubt!, piece);
-        }
-      }
     }
-
-    const done = plan !== null && tasks.length === 0;
-    if (done) linesDone++;
-    const status = !plan ? 'skipped' : done ? 'done' : 'open';
-    const finalText = done ? parts.map(x => 't' in x ? x.t : '').join(' ') : null;
-    sql.push(`INSERT OR IGNORE INTO lines (page_id, ref, sort, width, height, level, suggested, parts, final_text, status) VALUES ((SELECT id FROM pages WHERE project_id = ${q(id)} AND ref = ${q(line.page)}), ${q(line.line)}, ${sort}, ${q(ink?.width)}, ${q(ink?.height)}, ${q(levelOf(line))}, ${q(line.suggested)}, ${q(JSON.stringify(parts))}, ${q(finalText)}, ${q(status)});`);
-    for (const r of readings) {
-      sql.push(`INSERT OR IGNORE INTO readings (line_id, reader, text) VALUES (${lineId(line.line)}, ${q(r.reader)}, ${q(r.text)});`);
+    if (pl.status === 'done') linesDone++;
+    sql.push(`INSERT OR IGNORE INTO lines (page_id, ref, sort, width, height, level, suggested, parts, final_text, status) VALUES ((SELECT id FROM pages WHERE project_id = ${q(id)} AND ref = ${q(line.page)}), ${q(line.line)}, ${sort}, ${q(pl.width)}, ${q(pl.height)}, ${q(pl.level)}, ${q(line.suggested)}, ${q(JSON.stringify(pl.parts))}, ${q(pl.finalText)}, ${q(pl.status)});`);
+    for (const [reader, text] of Object.entries(line.readings)) {
+      sql.push(`INSERT OR IGNORE INTO readings (line_id, reader, text) VALUES (${lineId(line.line)}, ${q(reader)}, ${q(text)});`);
     }
-    sql.push(...tasks);
+    for (const t of pl.tasks) sql.push(`INSERT OR IGNORE INTO tasks ${taskColumns} VALUES ${taskValues(t, part, lineId(line.line))};`);
     if ((sort + 1) % 2000 === 0) {
       console.log(`  ${sort + 1} lines, ${questions} questions`);
       if (write) writeFileSync(manifestFile, JSON.stringify(manifest));   // a save point for the images
