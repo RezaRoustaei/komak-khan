@@ -13,3 +13,11 @@ test('lines kept out of Khana go in neither training nor test', () => {
   assert.deepEqual(train.map(l => l.ref), ['p1-000']);
   assert.deepEqual(held.map(l => l.ref), ['p1-002']);
 });
+
+test('a question is a ک/گ choice only when two choices differ in ک/گ, spacing aside', async () => {
+  const { asksGaf } = await import('./export.ts');
+  assert.equal(asksGaf(['گفت', 'کفت', 'گفتن']), true);
+  assert.equal(asksGaf(['بزرگ تر', 'بزرکتر']), true);
+  assert.equal(asksGaf(['گفت', 'گفتن']), false);
+  assert.equal(asksGaf(['می گفت', 'می‌گفت']), false);
+});

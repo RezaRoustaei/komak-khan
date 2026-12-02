@@ -22,7 +22,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { dataDir } from '../shared/env.ts';
 import { bookDir, loadBook } from '../import/book.ts';
-import { query, writeAtomic, lineImages, splitForKhana, notForKhana, type ExportLine } from './export.ts';
+import { query, writeAtomic, lineImages, splitForKhana, notForKhana, gafByPeople, type ExportLine } from './export.ts';
 
 /** Sections a dataset card must have, so nobody publishes data without saying what it is and where it falls short. */
 export const CARD_SECTIONS = ['What it is', 'Source', 'How it was made', 'Limits', 'Licence'];
@@ -70,6 +70,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
       ORDER BY u.answers DESC`, opts.remote);
 
   const { train, test } = splitForKhana(lines, notForKhana(id));
+  const gaf = await gafByPeople(id, opts.remote);
   const { images, sourceSplit } = await lineImages(id, new Set([...train, ...test].map(l => l.ref)));
   const leaked = train.filter(l => sourceSplit.get(l.ref) !== 'train');
   if (leaked.length) throw new Error(`held-out lines would reach train/: ${leaked.slice(0, 5).map(l => l.ref).join(', ')}`);
@@ -90,6 +91,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
       settled_by: l.machines_agreed ? 'machines' : 'people',
       people: l.machines_agreed ? 0 : l.people,
       readings: l.readings ? JSON.parse(l.readings) : {},
+      ...(gaf.has(l.ref) ? { gaf_by_people: true } : {}),
       ...(split === 'test' ? { use: TEST_LABEL } : {}),
     })).join('\n') + (rows.length ? '\n' : ''));
 
@@ -110,6 +112,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
       lines: rows.length,
       by_machines: rows.filter(l => l.machines_agreed).length,
       by_people: rows.filter(l => !l.machines_agreed).length,
+      gaf_by_people: rows.filter(l => gaf.has(l.ref)).length,
       pages: pageRows.length,
       pages_complete: pageRows.filter(p => p.complete).length,
     };
@@ -149,6 +152,9 @@ The book has ${total} printed lines; the rest are not settled yet and are left o
 - \`train/lines.jsonl\`, \`test/lines.jsonl\`: one settled line per row: \`image\` (in the split's \`images/\`),
   \`text\`, \`line\`, \`page\`, \`part\`, \`settled_by\` (\`machines\`: the machines read the same letters and most
   of them the same spacing, so nobody was asked; \`people\`: people answered the questions on it), \`people\` (how many), and \`readings\` (each machine's text).
+- \`gaf_by_people: true\` (${counts.train.gaf_by_people} train lines, ${counts.test.gaf_by_people} test lines): people chose
+  between ک and گ on this line. They chose the word that is meant, so the text may have گ where the print shows
+  ک (its second stroke often did not print). Leave these lines out if the model should write only what is inked.
 - \`train/pages.jsonl\`, \`test/pages.jsonl\`: each page's text from its settled lines, and whether the page is complete.
 - \`contributors.txt\`: the names people asked to be credited with. Nothing else about anyone is in this dataset.
 - **\`test/\` is ${TEST_LABEL}.**

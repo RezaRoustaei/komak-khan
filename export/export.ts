@@ -89,13 +89,14 @@ export async function exportProject(project: string, remote: boolean): Promise<R
   })).join('\n') + '\n');
 
   const { train, test } = splitForKhana(lines, notForKhana(project));
+  const gaf = await gafByPeople(project, remote);
   const { images, sourceSplit } = await lineImages(project, new Set([...train, ...test].map(l => l.ref)));
   // A second, independent check: the book folder's own held-out parts must agree with the database's mark.
   const leaked = train.filter(l => sourceSplit.get(l.ref) !== 'train');
   if (leaked.length) throw new Error(`held-out lines would reach the training set: ${leaked.slice(0, 5).map(l => l.ref).join(', ')}`);
   // machines_agreed: all three readings were identical and no person checked the line.
   const pair = (l: ExportLine) => JSON.stringify({ image: `images/${l.split}/${l.ref}.jpg`, text: l.final_text, line: l.ref,
-    page: l.page, machines_agreed: !!l.machines_agreed });
+    page: l.page, machines_agreed: !!l.machines_agreed, ...(gaf.has(l.ref) ? { gaf_by_people: true } : {}) });
   for (const [split, set] of [['train', train], ['test', test]] as const) {
     for (const l of set) {
       const file = join(out, 'images', split, `${l.ref}.jpg`);
@@ -114,6 +115,7 @@ export async function exportProject(project: string, remote: boolean): Promise<R
     train: train.length,
     test: test.length,
     disputed: disputed.length,
+    gaf_by_people: [...train, ...test].filter(l => gaf.has(l.ref)).length,
   };
   writeAtomic(join(out, 'README.md'), `# ${project}: export of ${new Date().toISOString().slice(0, 10)}
 
@@ -124,11 +126,38 @@ From the ${remote ? 'live' : 'local'} Komak-khan database.
 - text/: each page's best text. Lines not yet agreed appear as the machines' suggested text; lines.jsonl says which.
 - train.jsonl: ${counts.train} agreed lines for training. test.jsonl: ${counts.test} agreed lines from held-out pages.
   Lines book.json lists in not_for_khana (another language, for example) are in the text but in neither.
+- gaf_by_people (${counts.gaf_by_people} lines): people chose between ک and گ on this line. They answer by sense, so
+  the text may write گ where the stroke did not print. Decide at training time whether to use these lines.
 - disputed.jsonl: ${counts.disputed} questions people did not agree on.
 
 **Held out:** everything in test.jsonl and images/test/ is test data. It must never be used to train Khana.
 `);
   return counts;
+}
+
+/**
+ * Whether a question asked people to choose between ک and گ: two of its choices are the same but for ک/گ (spacing
+ * aside). People answer such questions by sense (the word that is meant), while the stroke of گ often did not
+ * print; so the text of these lines may not follow the ink, and the training export marks them (owner, 2026-12-02).
+ */
+export function asksGaf(choices: string[]): boolean {
+  const spacing = (c: string) => c.replace(/[\s\u200c]/g, '');
+  const folded = new Map<string, string>();
+  for (const c of choices) {
+    const k = spacing(c).replace(/گ/g, 'ک');
+    const seen = folded.get(k);
+    if (seen !== undefined && seen !== spacing(c)) return true;
+    folded.set(k, spacing(c));
+  }
+  return false;
+}
+
+/** The book's settled lines where people chose between ک and گ (asksGaf), by line ref. */
+export async function gafByPeople(project: string, remote: boolean): Promise<Set<string>> {
+  const rows = await query<{ ref: string; choices: string }>(`/* scan ok: export, one book's questions */
+    SELECT l.ref, t.choices FROM tasks t JOIN lines l ON l.id = t.line_id
+    WHERE t.project_id = '${project.replace(/'/g, "''")}' AND l.status = 'done'`, remote);
+  return new Set(rows.filter(r => asksGaf(JSON.parse(r.choices))).map(r => r.ref));
 }
 
 /** The lines book.json keeps out of every Khana export, read from the book folder. */
