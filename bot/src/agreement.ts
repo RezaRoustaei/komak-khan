@@ -1,6 +1,6 @@
 // When is a question settled? Pure functions, so the rule can be tested and changed in one place.
 
-import { NOT_TEXT } from '../../shared/persian.ts';
+import { NOT_TEXT, gafKey } from '../../shared/persian.ts';
 /**
  * How much a person's answer counts, from their known-answer record: 1 until they have missed some, falling
  * toward 0 as they miss more. (right + 2) / (seen + 2): a new person counts fully; 5 right of 10 counts 0.58.
@@ -15,12 +15,20 @@ export type Outcome = { status: 'open' } | { status: 'done'; result: string } | 
 
 /**
  * A question closes when one reading's weighted support reaches `needed` and is ahead of every other reading.
- * Once `max` people have answered without that, it closes anyway if everyone agreed (they may just have low
+ * `machine` is Fable's reading where it counts as one vote. Once `max` people have answered without that, it closes anyway if everyone agreed (they may just have low
  * weights), and is otherwise disputed for a maintainer. Skips ('') do not count.
  */
-export function decide(votes: Vote[], needed: number, max: number): Outcome {
-  const real = votes.filter(v => v.answer !== '');
+export function decide(votes: Vote[], needed: number, max: number, machine?: string | null): Outcome {
+  let real = votes.filter(v => v.answer !== '');
   if (real.length === 0) return { status: 'open' };
+  // Fable's reading, where the import made it one vote (import/rules.ts): one person who answers the same settles
+  // it, unless their known-answer record is poor (weight under 0.5); one who differs brings another person. It does
+  // not count as one of the people. An answer that differs from Fable's only in spacing, dots or ک/گ is the same.
+  if (machine) {
+    real = [...real.map(v => gafKey(v.answer) === gafKey(machine) ? { ...v, answer: machine } : v), { answer: machine, weight: 1 }];
+    max += 1;
+    needed -= 0.5;
+  }
   const score = new Map<string, number>();
   for (const v of real) score.set(v.answer, (score.get(v.answer) ?? 0) + v.weight);
   const ranked = [...score.entries()].sort((a, b) => b[1] - a[1]);

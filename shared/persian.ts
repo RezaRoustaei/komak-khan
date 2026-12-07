@@ -95,3 +95,22 @@ export function asksGaf(choices: string[]): boolean {
   }
   return false;
 }
+
+// Typography, not writing: what the 1907 type did with space and punctuation, which the restored text may tidy
+// (owner, 2026-12-07: "we can change their typography … but never what they wrote"). Vowel marks, hamza and madda
+// are writing and are kept in these keys.
+const TYPOGRAPHY = /[\s‌ـ.،,:;؛!?؟«»()[\]{}\-‐-―*"'…٫٬/]/g;
+
+/** Two readings with the same typoKey differ only in spacing, punctuation or Arabic letter forms (ي/ی, ك/ک). */
+export function typoKey(text: string): string {
+  let out = '';
+  for (const ch of withoutUnsure(text).normalize('NFC').replace(TYPOGRAPHY, '')) {
+    out += ch === 'ي' || ch === 'ى' ? 'ی' : ch === 'ك' ? 'ک' : DIGITS[ch] ?? ch;
+  }
+  return out;
+}
+
+/** typoKey that also folds گ into ک: the stroke of گ often did not print, and which one is meant is sense. */
+export function gafKey(text: string): string {
+  return typoKey(text).replace(/گ/g, 'ک');
+}

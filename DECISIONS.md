@@ -279,6 +279,24 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     now has 15 seconds, and one that failed on the network is tried twice more (after 0.5 and 2 seconds); the server
     also gives each of Telegram's addresses a second to connect instead of Node's 250 ms. A rare double message is
     the price.
+78. **The machines settle what is not about the print** (owner, 2026-12-07, after the evidence below). Rules in
+    `import/rules.ts`: differences only in spacing, punctuation or letter forms take Fable's line; only ک/گ, Fable's
+    reading (by sense), marked `gaf_by_fable`; Fable plus at least two other machines agreeing (spacing,
+    punctuation and ک/گ aside) settles the piece in training parts (marked `by_fable`), while in held-out parts
+    (6, 17, 31) Fable counts as one vote, so one matching person settles it; what only Khana read is left out
+    (ornaments, specks, page headings). Choices that differ only in spacing or ک/گ are merged. Owner: "we are
+    restoring an old print and we are not allowed to change their writing. we can change their typography": so
+    hamza, madda and vowel marks are never folded (سؤ stays سؤ). Evidence: 20 random Fable-plus-two questions all
+    right (owner checked); all 104 disagreements with 1,135 answers looked at, at most 2 possible Fable misreads,
+    the rest bad boxes, spacing, dots and spelling; Opus read 50 more blind, 47 the same, the other 3 a spelling
+    point (ة/هٔ) and an unsure name. Questions: about 26,700 before, about 7,300 after.
+79. **Boxes are anchored on the words around them** (owner: "go through all boxes and make sure we are not
+    fucking shit up"). Splitting the ink by letter counts put boxes on the wrong word or half a word. Now
+    Tesseract (Persian model, `$KOMAK_DATA/tessdata`) reads each line with a question, its words are matched to
+    ours, and a doubtful word's box is the space between its two neighbours where both were found (`import/
+    locate.ts`). On 40 random questions, 20 of 21 sure boxes were exact (the miss, a number, is fixed). Where a box
+    is not sure, the bot shows the whole line and names the word by its neighbours ("میان «…» و «…» چه
+    نوشته؟"). Questions people had already started keep their answers (`import/rework.ts`).
 
 ## For your review
 

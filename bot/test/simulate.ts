@@ -59,8 +59,11 @@ await new Promise<void>(r => tg.listen(TG_PORT, r));
 
 // ---- test books, built in a temporary data folder ----
 const realBook = dataDir('books', 'sur-esrafil');
+const realData = dataDir();
 const TMP = mkdtempSync(join(tmpdir(), 'komak-sim-'));
 process.env.KOMAK_DATA = TMP;   // everything below reads and writes here, never the real data
+// The import reads word positions with Tesseract (import/locate.ts); its Persian model is data, shared read-only.
+if (existsSync(join(realData, 'tessdata'))) symlinkSync(join(realData, 'tessdata'), join(TMP, 'tessdata'));
 const { build } = await import('../../import/build.ts');
 const allLines = readFileSync(join(realBook, 'lines.jsonl'), 'utf8').trim().split('\n');
 const realProfile = JSON.parse(readFileSync(join(realBook, 'book.json'), 'utf8'));
@@ -192,15 +195,18 @@ try {
   ok(photo2 && taskIdOf(photo2) !== t1, 'the next question follows');
   let st = sql(`SELECT status, result FROM tasks WHERE id = ${t1}`)[0];
   if (task1.answers_needed === 1) ok(st.status === 'done' && st.result === choices1[0], `a ${task1.doubt} question is settled by one answer`);
+  if (task1.machine_answer) ok(st.status === (choices1[0] === task1.machine_answer ? 'done' : 'open'),
+    "where Fable's reading is one vote, one person settles it only by answering the same");
 
   // A question needing two people: once someone has started it, the next person gets it first.
-  const tb = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND doubt = 'single' AND status = 'open' ORDER BY id LIMIT 1`)[0];
+  const tb = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND answers_needed = 2 AND machine_answer IS NULL AND status = 'open' AND answer_count = 0 AND choices <> '[]' ORDER BY id LIMIT 1`)[0];
   await press(1, `a:${tb.id}:0`); take();
   ok(sql(`SELECT status FROM tasks WHERE id = ${tb.id}`)[0].status === 'open', 'one answer is not enough where two are needed');
   await say(2, '/start'); take();
   await press(2, 'p:sur-esrafil');
   c = take();
-  ok(taskIdOf(lastPhoto(c)) === tb.id, 'a second person gets the started question first');
+  // Started questions come first (here tb, or the first question if person 1 answered it unlike Fable).
+  ok(sql(`SELECT answer_count FROM tasks WHERE id = ${taskIdOf(lastPhoto(c))}`)[0].answer_count > 0, 'a second person gets a started question first');
   await press(2, `a:${tb.id}:0`); take();
   st = sql(`SELECT status, result FROM tasks WHERE id = ${tb.id}`)[0];
   ok(st.status === 'done' && st.result === JSON.parse(tb.choices)[0], 'two matching answers settle it');
@@ -211,13 +217,13 @@ try {
 
   console.log('disagreement and dispute');
   // A 'letters' question needs 2 of up to 3.
-  const lt = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND doubt = 'letters' AND json_array_length(choices) >= 2 ORDER BY id LIMIT 1`)[0];
+  const lt = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND doubt = 'letters' AND machine_answer IS NULL AND json_array_length(choices) >= 2 AND status = 'open' AND answer_count = 0 ORDER BY id LIMIT 1`)[0];
   await press(11, `a:${lt.id}:0`); await press(12, `a:${lt.id}:1`); take();
   ok(sql(`SELECT status FROM tasks WHERE id = ${lt.id}`)[0].status === 'open', 'two different answers leave it open');
   await press(13, `a:${lt.id}:1`); take();
   st = sql(`SELECT status, result FROM tasks WHERE id = ${lt.id}`)[0];
   ok(st.status === 'done' && st.result === JSON.parse(lt.choices)[1], 'a third answer breaks the tie');
-  const lt2 = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND doubt = 'letters' AND json_array_length(choices) >= 3 AND status = 'open' AND id <> ${lt.id} ORDER BY id LIMIT 1`)[0];
+  const lt2 = sql(`SELECT * FROM tasks WHERE project_id = 'sur-esrafil' AND part = '6' AND doubt = 'letters' AND machine_answer IS NULL AND json_array_length(choices) >= 3 AND status = 'open' AND id <> ${lt.id} ORDER BY id LIMIT 1`)[0];
   if (lt2) {
     await press(11, `a:${lt2.id}:0`); await press(12, `a:${lt2.id}:1`); await press(13, `a:${lt2.id}:2`); take();
     ok(sql(`SELECT status FROM tasks WHERE id = ${lt2.id}`)[0].status === 'disputed', 'three different answers make it disputed');
@@ -481,7 +487,8 @@ try {
   ok(test.every(r => r.use === 'evaluation only, do not train on it') && existsSync(join(ds.out, 'test', 'EVALUATION-ONLY.txt')),
      'and test/ is labelled evaluation only');
   const fields = new Set([...train, ...test].flatMap(r => Object.keys(r)));
-  ok([...fields].sort().join() === 'image,line,page,part,people,readings,settled_by,text,use',
+  const allowed = new Set(['image', 'line', 'page', 'part', 'people', 'readings', 'settled_by', 'text', 'use', 'by_fable', 'gaf_by_fable', 'gaf_by_people']);
+  ok(['image', 'line', 'readings', 'settled_by', 'text'].every(f => fields.has(f)) && [...fields].every(f => allowed.has(f)),
      'rows hold the line, its text, how it was settled and the readings: no ids, no answers');
   ok(test.some(r => r.settled_by === 'people' && r.people >= 1) && test.some(r => r.settled_by === 'machines'),
      'each line says whether machines or how many people settled it');

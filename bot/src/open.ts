@@ -49,7 +49,7 @@ export async function writeOpen(db: Sql, files: Files): Promise<OpenIndex> {
         (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.answer <> '') AS people,
         (SELECT MAX(a.typed) FROM answers a WHERE a.task_id = t.id AND a.answer = t.result) AS typed
       FROM tasks t JOIN lines l ON l.id = t.line_id JOIN pages pg ON pg.id = l.page_id
-      WHERE t.project_id = ? AND t.status = 'done' AND t.result IS NOT NULL AND l.not_for_khana = 0
+      WHERE t.project_id = ? AND t.status = 'done' AND t.result IS NOT NULL AND l.not_for_khana = 0 AND t.settled_by_rule IS NULL
       ORDER BY t.id`).bind(p.id).all<Settled>();
 
     const zipName = `${p.id}-answers.zip`, jsonlName = `${p.id}-answers.jsonl`;

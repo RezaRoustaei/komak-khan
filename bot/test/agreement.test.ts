@@ -41,3 +41,16 @@ test('a piece settled as "not text" is left out of the line', () => {
   assert.equal(assemble(parts, new Map([['a', NOT_TEXT]])), 'سال اول');
   assert.equal(assemble([{ task: 'a' }], new Map([['a', NOT_TEXT]])), '');
 });
+
+test("Fable's reading as one vote: one matching person settles it, one who differs does not", () => {
+  assert.deepEqual(decide([v('تخویف')], 2, 3, 'تخویف'), { status: 'done', result: 'تخویف' });
+  assert.deepEqual(decide([v('تحویف')], 2, 3, 'تخویف'), { status: 'open' });
+  assert.deepEqual(decide([v('تحویف'), v('تحویف')], 2, 3, 'تخویف'), { status: 'done', result: 'تحویف' });
+  assert.deepEqual(decide([v('')], 2, 3, 'تخویف'), { status: 'open' });
+  // a person who missed some known answers still settles it with Fable; a spacing variant counts as the same
+  assert.deepEqual(decide([v('تخویف', 0.83)], 2, 3, 'تخویف'), { status: 'done', result: 'تخویف' });
+  assert.deepEqual(decide([v('تخویف .', 0.7)], 2, 3, 'تخویف'), { status: 'done', result: 'تخویف' });
+  assert.deepEqual(decide([v('تخویف', 0.4)], 2, 3, 'تخویف'), { status: 'open' });
+  // three people who all differ from Fable and each other: disputed, as without it
+  assert.deepEqual(decide([v('a'), v('b'), v('c')], 2, 3, 'x'), { status: 'disputed' });
+});

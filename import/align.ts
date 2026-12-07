@@ -23,13 +23,14 @@ export interface Piece {
   choices?: string[];    // distinct readings, most-supported first
   votes?: number[];      // how many readers gave each choice
   doubt?: Doubt;
+  byReader?: Record<string, string>;   // what each reader read here ('' for nothing), for the rules in rules.ts
 }
 
 export interface LinePlan {
   pivot: string[];
   pieces: Piece[];
   /** Set instead of word questions when readings differ too much to split into words. */
-  wholeLine?: { choices: string[]; doubt: Doubt };
+  wholeLine?: { choices: string[]; doubt: Doubt; byReader: Record<string, string> };
 }
 
 // Above these, a line becomes one whole-line question: boxing most of a line word by word helps nobody.
@@ -158,7 +159,7 @@ export function planLine(pivotText: string, readings: Reading[]): LinePlan {
       for (const s of segsByReader[ri]) if (s.p0 >= from && s.p1 <= to) ws.push(...r.words.slice(s.o0, s.o1));
       return clean(ws);
     });
-    raw.push({ from, to, ...judge(texts) });
+    raw.push({ from, to, ...judge(texts), byReader: byReader(readers, texts) });
   }
 
   // Neighbouring doubtful pieces become one question: two boxes side by side are harder than one.
@@ -174,14 +175,15 @@ export function planLine(pivotText: string, readings: Reading[]): LinePlan {
   const doubtfulWords = doubtful.reduce((n, p) => n + p.to - p.from, 0);
   if (doubtful.some(p => p.to - p.from > MAX_PIECE_WORDS) ||
       (doubtful.length > 0 && doubtfulWords / pivot.length > MAX_DOUBTFUL_SHARE && pivot.length > 2)) {
-    const whole = judge(readers.map(r => clean(r.words)));
+    const texts = readers.map(r => clean(r.words));
+    const whole = judge(texts);
     const doubt = doubtful.reduce<Doubt>((d, p) => worse(d, p.doubt!), 'marks');
-    return { pivot, pieces, wholeLine: { choices: whole.choices ?? [whole.agreed!], doubt } };
+    return { pivot, pieces, wholeLine: { choices: whole.choices ?? [whole.agreed!], doubt, byReader: byReader(readers, texts) } };
   }
   return { pivot, pieces };
 }
 
-function mergePieces(a: Piece, b: Piece, readers: { words: string[] }[], segsByReader: Seg[][]): Piece {
+function mergePieces(a: Piece, b: Piece, readers: { reader: string; words: string[] }[], segsByReader: Seg[][]): Piece {
   const from = a.from, to = b.to;
   const texts = readers.map((r, ri) => {
     const ws: string[] = [];
@@ -190,5 +192,9 @@ function mergePieces(a: Piece, b: Piece, readers: { words: string[] }[], segsByR
   });
   const j = judge(texts);
   // A merged piece is at least as doubtful as its worst part.
-  return { from, to, ...j, doubt: j.doubt ? worse(j.doubt, worse(a.doubt!, b.doubt!)) : undefined };
+  return { from, to, ...j, doubt: j.doubt ? worse(j.doubt, worse(a.doubt!, b.doubt!)) : undefined, byReader: byReader(readers, texts) };
+}
+
+function byReader(readers: { reader: string }[], texts: string[]): Record<string, string> {
+  return Object.fromEntries(readers.map((r, i) => [r.reader, texts[i]]));
 }

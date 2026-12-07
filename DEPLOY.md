@@ -71,6 +71,10 @@ Set `KOMAK_BOT_URL=https://<domain>` and `ADMIN_SECRET` in `.env` (`KOMAK_DATA` 
 is `$KOMAK_DATA/books/<book>/` (format: README.md, "Book folders"); fill in `takedown_contact` in its `book.json`
 first. Without it the import refuses.
 
+The boxes need Tesseract with its Persian model (decision 79): `brew install tesseract`, then put
+`fas.traineddata` (from github.com/tesseract-ocr/tessdata_best) in `$KOMAK_DATA/tessdata/`. Without it every word
+question shows the whole line instead of a box.
+
 ```sh
 node import/build.ts sur-esrafil --check         # ready? how many questions?
 node import/build.ts sur-esrafil                 # question images + import.sql (resumes if stopped; ~25,000 images)
@@ -115,6 +119,11 @@ To rebuild the book folder from the raw readings (only if those change): `node i
 - **After any hand edit** of tasks or lines (a patch, a takedown), rebuild the kept counts:
   `curl -X POST -H "x-admin-secret: <ADMIN_SECRET>" https://<domain>/admin/recount`. It reads every line, question
   and answer once.
+- **New rules for a live book** (as on 2026-12-07, decisions 78-79), with the bot stopped (webhook removed):
+  copy the database (`/admin/backup`), `node import/update.ts <book> --db copy.sqlite`, then `--try` (applies it to
+  a copy of the copy and checks that no answer moved), `node import/rework.ts <book> --db <the tried copy>` (the
+  questions people had started), `node import/upload.ts <book> --from update`, check the copy, and put it live with
+  `/admin/restore?really=1`.
 - **Database changes** go in `bot/migrations/` as the next numbered file; the server applies it at start-up, in one
   transaction, and records it in `d1_migrations` (the name comes from the D1 days and is kept so the history is one).
 - **Backups**: every night at 00:00 UTC the server writes `/data/backups/komak-khan-<date>.sqlite` and keeps the

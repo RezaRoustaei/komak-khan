@@ -22,7 +22,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { dataDir } from '../shared/env.ts';
 import { bookDir, loadBook } from '../import/book.ts';
-import { query, writeAtomic, lineImages, splitForKhana, notForKhana, gafByPeople, type ExportLine } from './export.ts';
+import { query, writeAtomic, lineImages, splitForKhana, notForKhana, gafByPeople, ruleMarks, type ExportLine } from './export.ts';
 
 /** Sections a dataset card must have, so nobody publishes data without saying what it is and where it falls short. */
 export const CARD_SECTIONS = ['What it is', 'Source', 'How it was made', 'Limits', 'Licence'];
@@ -60,7 +60,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
   const lines = await query<DatasetLine>(`SELECT p.ref AS page, p.part, p.part_page, p.label_fa AS page_label, p.split,
       l.ref, l.status, l.level, l.suggested, l.final_text,
       (l.status = 'done' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id)) AS machines_agreed,
-      (SELECT json_group_object(r.reader, r.text) FROM readings r WHERE r.line_id = l.id) AS readings,
+      (SELECT json_group_object(r.reader, r.text) FROM readings r WHERE r.line_id = l.id) AS readings, l.rules,
       (SELECT COUNT(DISTINCT a.user_id) FROM answers a JOIN tasks t ON t.id = a.task_id
          WHERE t.line_id = l.id AND a.answer <> '') AS people
     FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = '${q}' ORDER BY p.sort, l.sort`, opts.remote);
@@ -92,6 +92,7 @@ export async function exportDataset(id: string, opts: { remote: boolean; version
       people: l.machines_agreed ? 0 : l.people,
       readings: l.readings ? JSON.parse(l.readings) : {},
       ...(gaf.has(l.ref) ? { gaf_by_people: true } : {}),
+      ...ruleMarks(l.rules),
       ...(split === 'test' ? { use: TEST_LABEL } : {}),
     })).join('\n') + (rows.length ? '\n' : ''));
 
@@ -155,6 +156,9 @@ The book has ${total} printed lines; the rest are not settled yet and are left o
 - \`gaf_by_people: true\` (${counts.train.gaf_by_people} train lines, ${counts.test.gaf_by_people} test lines): people chose
   between ک and گ on this line. They chose the word that is meant, so the text may have گ where the print shows
   ک (its second stroke often did not print). Leave these lines out if the model should write only what is inked.
+- \`by_fable: true\`: part of the line was settled by the machine reader Fable, where at least two other machines
+  read the same and nobody was asked; \`gaf_by_fable: true\`: the machines differed only in ک/گ and Fable's
+  reading (by sense) was taken. Spacing and punctuation differences were settled from Fable's line too.
 - \`train/pages.jsonl\`, \`test/pages.jsonl\`: each page's text from its settled lines, and whether the page is complete.
 - \`contributors.txt\`: the names people asked to be credited with. Nothing else about anyone is in this dataset.
 - **\`test/\` is ${TEST_LABEL}.**

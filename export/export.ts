@@ -26,6 +26,7 @@ export interface ExportLine {
   page: string; part: string | null; part_page: number | null; page_label: string | null; split: 'train' | 'test';
   ref: string; status: 'open' | 'done' | 'skipped'; level: string; suggested: string; final_text: string | null;
   machines_agreed: number; readings: string | null;
+  rules: string | null;   // which rules settled pieces without asking (import/rules.ts), e.g. {"fable":1}
 }
 
 /**
@@ -68,7 +69,7 @@ export async function exportProject(project: string, remote: boolean): Promise<R
   const lines = await query<ExportLine>(`SELECT p.ref AS page, p.part, p.part_page, p.label_fa AS page_label, p.split,
       l.ref, l.status, l.level, l.suggested, l.final_text,
       (l.status = 'done' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.line_id = l.id)) AS machines_agreed,
-      (SELECT json_group_object(r.reader, r.text) FROM readings r WHERE r.line_id = l.id) AS readings
+      (SELECT json_group_object(r.reader, r.text) FROM readings r WHERE r.line_id = l.id) AS readings, l.rules
     FROM lines l JOIN pages p ON p.id = l.page_id WHERE p.project_id = '${project.replace(/'/g, "''")}'
     ORDER BY p.sort, l.sort`, remote);
   const disputed = await query<{ ref: string; choices: string; answers: string }>(`SELECT t.ref, t.choices,
@@ -97,7 +98,7 @@ export async function exportProject(project: string, remote: boolean): Promise<R
   if (leaked.length) throw new Error(`held-out lines would reach the training set: ${leaked.slice(0, 5).map(l => l.ref).join(', ')}`);
   // machines_agreed: all three readings were identical and no person checked the line.
   const pair = (l: ExportLine) => JSON.stringify({ image: `images/${l.split}/${l.ref}.jpg`, text: l.final_text, line: l.ref,
-    page: l.page, machines_agreed: !!l.machines_agreed, ...(gaf.has(l.ref) ? { gaf_by_people: true } : {}) });
+    page: l.page, machines_agreed: !!l.machines_agreed, ...(gaf.has(l.ref) ? { gaf_by_people: true } : {}), ...ruleMarks(l.rules) });
   for (const [split, set] of [['train', train], ['test', test]] as const) {
     for (const l of set) {
       const file = join(out, 'images', split, `${l.ref}.jpg`);
@@ -117,6 +118,8 @@ export async function exportProject(project: string, remote: boolean): Promise<R
     test: test.length,
     disputed: disputed.length,
     gaf_by_people: [...train, ...test].filter(l => gaf.has(l.ref)).length,
+    by_fable: [...train, ...test].filter(l => ruleMarks(l.rules).by_fable).length,
+    gaf_by_fable: [...train, ...test].filter(l => ruleMarks(l.rules).gaf_by_fable).length,
   };
   writeAtomic(join(out, 'README.md'), `# ${project}: export of ${new Date().toISOString().slice(0, 10)}
 
@@ -129,6 +132,11 @@ From the ${remote ? 'live' : 'local'} Komak-khan database.
   Lines book.json lists in not_for_khana (another language, for example) are in the text but in neither.
 - gaf_by_people (${counts.gaf_by_people} lines): people chose between ک and گ on this line. They answer by sense, so
   the text may write گ where the stroke did not print. Decide at training time whether to use these lines.
+- by_fable (${counts.by_fable} lines): part of the line was settled by Fable's reading where at least two other
+  machines read the same, and nobody was asked (DECISIONS 78). Fable is not Khana, but it is a machine: decide at
+  training time whether to use these lines.
+- gaf_by_fable (${counts.gaf_by_fable} lines): the machines differed only in ک/گ and Fable's reading (by sense) was
+  taken, as with gaf_by_people.
 - disputed.jsonl: ${counts.disputed} questions people did not agree on.
 
 **Held out:** everything in test.jsonl and images/test/ is test data. It must never be used to train Khana.
@@ -171,4 +179,10 @@ if (import.meta.main) {
   if (!project) { console.error('usage: node export/export.ts <project> [--remote]'); process.exit(1); }
   const counts = await exportProject(project, process.argv.includes('--remote'));
   console.log(counts, '→', dataDir('export', project));
+}
+
+/** The marks a line gets in the exports for what the rules settled without asking (import/rules.ts, DECISIONS 78). */
+export function ruleMarks(rules: string | null): { by_fable?: true; gaf_by_fable?: true } {
+  const r = rules ? JSON.parse(rules) as Record<string, number> : {};
+  return { ...(r.fable ? { by_fable: true as const } : {}), ...(r.gaf ? { gaf_by_fable: true as const } : {}) };
 }

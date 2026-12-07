@@ -15,9 +15,11 @@ import { join, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { dataDir } from '../shared/env.ts';
 import { RECOUNT } from '../shared/counts.ts';
-import { inkLength, marksKey, withoutUnsure } from '../shared/persian.ts';
+import { marksKey, withoutUnsure } from '../shared/persian.ts';
 import { planLine, type Doubt } from './align.ts';
-import { measureInk, wordBoxes, spanBox, wordImage, lineImage as drawLine } from './box.ts';
+import { rule, type RuleName } from './rules.ts';
+import { measureInk, wordImage, lineImage as drawLine } from './box.ts';
+import { tessWords, locate, doubtBox, type Located } from './locate.ts';
 import { loadBook, lineImage, splitOf, type Book, type BookLine } from './book.ts';
 
 /** How many people each kind of doubt needs: [weighted matching answers to close, most people to ask]. */
@@ -67,6 +69,8 @@ export interface PlannedTask {
   box_x0: number | null; box_x1: number | null;   // fractions of the image width
   image_key: string;           // e.g. 'sur-esrafil/p53-017/w1.jpg'
   choices: string[];           // in the order shown
+  machine_answer: string | null;   // Fable's reading where it counts as one vote (rules.ts, rule 3, held-out parts)
+  near: string | null;             // JSON [before, after]: no sure box, so the whole line and the word's neighbours
   answers_needed: number; answers_max: number;
   drawing: string;             // which drawing the image is, so a changed box is redrawn
   draw: () => Promise<Buffer>;
@@ -85,6 +89,7 @@ export interface PlannedLine {
   finalText: string | null;
   status: 'open' | 'done' | 'skipped';
   tasks: PlannedTask[];
+  rules: Partial<Record<RuleName, number>>;   // pieces the machines settled without asking, by rule (rules.ts)
 }
 
 /** Works out every line's questions from the book folder, line by line, without writing anything. */
@@ -97,50 +102,60 @@ export async function* planLines(id: string, book: Book, lines: BookLine[], dir:
     const readings = Object.entries(line.readings).map(([reader, text]) => ({ reader, text: foldForms(text) }));
     const plan = image ? planLine(line.suggested, readings) : null;
     const ink = image ? await measureInk(image) : null;
-    const boxes = plan && ink ? wordBoxes(ink, plan.pivot.map(w => Math.max(1, inkLength(w)))) : [];
+    // Where the words are, read by Tesseract only for lines with a word question (locate.ts).
+    let loc: Located[] | null = null;
+    const located = () => loc ??= locate(plan!.pivot,
+      tessWords(join(dir, line.image!), join(dataDir('build', id), 'tess', `${line.line}.tsv`), dataDir('tessdata')));
     const parts: LinePart[] = [];
     const tasks: PlannedTask[] = [];
+    const rules: Partial<Record<RuleName, number>> = {};
     const addTask = (kind: 'word' | 'line', ref: string, choices: string[], doubt: Doubt,
-                     words?: { from: number; to: number }) => {
-      const box = kind === 'word' ? spanBox(ink!, boxes, words!.from, words!.to) : null;
-      const [needed, max] = answersFor(doubt, book);
+                     words?: { from: number; to: number }, machine?: string) => {
+      // A word's box only where it is sure; otherwise the whole line, and the caption names the word's neighbours.
+      const placed = kind === 'word' ? doubtBox(plan!.pivot, located(), words!.from, words!.to, ink!.height, ink!) : null;
+      const box = placed?.sure ? { x0: Math.max(0, placed.x0), x1: Math.min(ink!.width - 1, placed.x1) } : null;
+      const near = kind === 'word' && !box ? JSON.stringify(neighbours(plan!.pivot, words!.from, words!.to)) : null;
+      // With Fable's reading as one vote, one person who answers the same settles it.
+      const [needed, max] = machine !== undefined ? [2, book.answers_max] : answersFor(doubt, book);
       tasks.push({
         ref: `${id}/${ref}`, kind, doubt,
         word_from: words?.from ?? null, word_to: words?.to ?? null,
         box_x0: box ? +(box.x0 / ink!.width).toFixed(4) : null, box_x1: box ? +(box.x1 / ink!.width).toFixed(4) : null,
-        image_key: `${id}/${ref}.jpg`, choices: shuffle(choices, ref), answers_needed: needed, answers_max: max,
+        image_key: `${id}/${ref}.jpg`, choices: shuffle(choices, ref), machine_answer: machine ?? null, near,
+        answers_needed: needed, answers_max: max,
         drawing: createHash('sha1').update(image!).update(JSON.stringify([kind, box])).digest('hex').slice(0, 16),
-        draw: () => kind === 'word' ? wordImage(image!, ink!, box!) : drawLine(image!, ink!),
+        draw: () => box ? wordImage(image!, ink!, box) : drawLine(image!, ink!),
       });
       parts.push({ task: `${id}/${ref}` });
     };
 
+    const heldOut = split === 'test';
+    let dropped = false;   // the whole line was read by Khana alone: not text (rules.ts, rule 4)
+    const agree = (text: string) => {
+      if (text === '') return;   // a piece left out (rules.ts, rule 4)
+      const last = parts[parts.length - 1];
+      if (last && 't' in last) last.t += ' ' + text; else parts.push({ t: text });
+    };
     if (!plan) {
       parts.push({ t: line.suggested });
     } else if (plan.wholeLine) {
-      addTask('line', `${line.line}/line`, plan.wholeLine.choices, plan.wholeLine.doubt);
+      const w = plan.wholeLine;
+      const r = rule(w.choices, w.doubt, w.byReader, heldOut);
+      if ('agreed' in r) { agree(r.agreed); rules[r.by] = (rules[r.by] ?? 0) + 1; dropped = r.by === 'single'; }
+      else addTask('line', `${line.line}/line`, r.choices, r.doubt, undefined, r.machine);
     } else {
       for (const piece of plan.pieces) {
-        // Spacing-only differences can be settled by the majority instead of asking (book setting), but only
-        // where there is one: a tie (each reader spacing it differently) is still asked.
-        const v = piece.votes ?? [];
-        if (piece.agreed === undefined && !book.ask_spacing && piece.doubt === 'marks' &&
-            new Set(piece.choices!.map(c => c.replace(/[\s‌]/g, ''))).size === 1 && v[0] > (v[1] ?? 0)) {
-          piece.agreed = piece.choices![0];   // choices are ordered by how many readers gave them
-        }
-        if (piece.agreed !== undefined) {
-          const last = parts[parts.length - 1];
-          if (last && 't' in last) last.t += ' ' + piece.agreed; else parts.push({ t: piece.agreed });
-        } else {
-          addTask('word', `${line.line}/w${piece.from}`, piece.choices!, piece.doubt!, piece);
-        }
+        if (piece.agreed !== undefined) { agree(piece.agreed); continue; }
+        const r = rule(piece.choices!, piece.doubt!, piece.byReader ?? {}, heldOut);
+        if ('agreed' in r) { agree(r.agreed); rules[r.by] = (rules[r.by] ?? 0) + 1; }
+        else addTask('word', `${line.line}/w${piece.from}`, r.choices, r.doubt, piece, r.machine);
       }
     }
-    const done = plan !== null && tasks.length === 0;
+    const done = plan !== null && tasks.length === 0 && !dropped;
     yield {
       line, sort, split, width: ink?.width ?? null, height: ink?.height ?? null, level: levelOf(line), parts,
       finalText: done ? parts.map(x => 't' in x ? x.t : '').join(' ') : null,
-      status: !plan ? 'skipped' : done ? 'done' : 'open', tasks,
+      status: !plan || dropped ? 'skipped' : done ? 'done' : 'open', tasks, rules,
     };
   }
 }
@@ -157,6 +172,14 @@ export async function writeImage(imgDir: string, manifest: Record<string, string
   manifest[ref] = t.drawing;
 }
 
+/** The nearest words with letters before and after words [from, to), to name a word shown without a box. */
+export function neighbours(pivot: string[], from: number, to: number): [string | null, string | null] {
+  const letters = (w: string) => /[\u0620-\u064a\u067e-\u06d3\u06f0-\u06f9]/.test(w);
+  let b = from - 1; while (b >= 0 && !letters(pivot[b])) b--;
+  let a = to; while (a < pivot.length && !letters(pivot[a])) a++;
+  return [b >= 0 ? pivot[b] : null, a < pivot.length ? pivot[a] : null];
+}
+
 /** Arabic letter forms to Persian ones (ك ي ى), nothing else. */
 export const foldForms = (s: string) => s.replace(/ك/g, 'ک').replace(/[يى]/g, 'ی');
 
@@ -171,17 +194,20 @@ export const notForKhanaSql = (id: string, refs: string[] = []) =>
   `/* scan ok: import, one book's lines */ UPDATE lines SET not_for_khana = (ref IN (${refs.map(q).join(', ')}))
   WHERE page_id IN (SELECT id FROM pages WHERE project_id = ${q(id)});`;
 
+/** lines.rules: which rules settled pieces of the line without asking, e.g. {"fable":1,"gaf":1}; NULL for none. */
+export const rulesJson = (r: Partial<Record<RuleName, number>>) => Object.keys(r).length ? JSON.stringify(r) : null;
+
 /** The id of a book's line, by its ref, as an SQL expression. */
 export const lineIdSql = (id: string, ref: string) =>
   `(SELECT l.id FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = ${q(id)} AND l.ref = ${q(ref)})`;
 
-export const taskColumns = '(ref, project_id, part, line_id, kind, doubt, word_from, word_to, box_x0, box_x1, image_key, choices, answers_needed, answers_max)';
+export const taskColumns = '(ref, project_id, part, line_id, kind, doubt, word_from, word_to, box_x0, box_x1, image_key, choices, machine_answer, near, answers_needed, answers_max)';
 
 /** A planned question's values for `taskColumns`, with the line id given as an SQL expression. */
 export function taskValues(t: PlannedTask, part: string, lineIdExpr: string): string {
   const project = t.ref.slice(0, t.ref.indexOf('/'));
   const frac = (x: number | null) => x === null ? 'NULL' : x.toFixed(4);
-  return `(${q(t.ref)}, ${q(project)}, ${q(part)}, ${lineIdExpr}, ${q(t.kind)}, ${q(t.doubt)}, ${q(t.word_from)}, ${q(t.word_to)}, ${frac(t.box_x0)}, ${frac(t.box_x1)}, ${q(t.image_key)}, ${q(JSON.stringify(t.choices))}, ${t.answers_needed}, ${t.answers_max})`;
+  return `(${q(t.ref)}, ${q(project)}, ${q(part)}, ${lineIdExpr}, ${q(t.kind)}, ${q(t.doubt)}, ${q(t.word_from)}, ${q(t.word_to)}, ${frac(t.box_x0)}, ${frac(t.box_x1)}, ${q(t.image_key)}, ${q(JSON.stringify(t.choices))}, ${q(t.machine_answer)}, ${q(t.near)}, ${t.answers_needed}, ${t.answers_max})`;
 }
 
 export interface BuildResult {
@@ -239,7 +265,7 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
       if (split === 'test') testQuestions++;
     }
     if (pl.status === 'done') linesDone++;
-    sql.push(`INSERT OR IGNORE INTO lines (page_id, ref, sort, width, height, level, suggested, parts, final_text, status) VALUES ((SELECT id FROM pages WHERE project_id = ${q(id)} AND ref = ${q(line.page)}), ${q(line.line)}, ${sort}, ${q(pl.width)}, ${q(pl.height)}, ${q(pl.level)}, ${q(line.suggested)}, ${q(JSON.stringify(pl.parts))}, ${q(pl.finalText)}, ${q(pl.status)});`);
+    sql.push(`INSERT OR IGNORE INTO lines (page_id, ref, sort, width, height, level, suggested, parts, final_text, status, rules) VALUES ((SELECT id FROM pages WHERE project_id = ${q(id)} AND ref = ${q(line.page)}), ${q(line.line)}, ${sort}, ${q(pl.width)}, ${q(pl.height)}, ${q(pl.level)}, ${q(line.suggested)}, ${q(JSON.stringify(pl.parts))}, ${q(pl.finalText)}, ${q(pl.status)}, ${q(rulesJson(pl.rules))});`);
     for (const [reader, text] of Object.entries(line.readings)) {
       sql.push(`INSERT OR IGNORE INTO readings (line_id, reader, text) VALUES (${lineId(line.line)}, ${q(reader)}, ${q(text)});`);
     }

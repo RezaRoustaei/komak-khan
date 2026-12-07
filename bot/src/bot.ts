@@ -179,7 +179,7 @@ export class Bot {
     if (pick === 'n') {
       await this.db.setAwaiting(chatId, task.id);
       await this.tg.ack(q.id);
-      await this.tg.send(chatId, T.typeIt);
+      await this.tg.send(chatId, task.near ? T.typeItNamed : T.typeIt);
       return;
     }
     const answer = pick === 's' ? '' : pick === 'x' ? NOT_TEXT : choices[Number(pick)];
@@ -294,16 +294,18 @@ export class Bot {
     const noneBtn = { text: T.noneOfThese, callback_data: `a:${task.id}:n` };
     // Every question can be answered "not text": line finders also box ornaments, rules and stains.
     const lastRow = [{ text: T.notText, callback_data: `a:${task.id}:x` }, skipBtn];
-    if (choices.length === 0) return { caption: T.askType, kb: [lastRow], typeIt: true };
+    // A word shown without a box is named by its neighbours (tasks.near), never "in the box".
+    const where = named(task);
+    if (choices.length === 0) return { caption: where ? T.askTypeNamed(where) : T.askType, kb: [lastRow], typeIt: true };
     if (choices.length === 1) {
-      return { caption: task.kind === 'line' ? T.askConfirmLine(choices[0]) : T.askConfirm(choices[0]), typeIt: false,
+      return { caption: task.kind === 'line' ? T.askConfirmLine(choices[0]) : where ? T.askConfirmNamed(where, choices[0]) : T.askConfirm(choices[0]), typeIt: false,
         kb: [[{ text: T.yes, callback_data: `a:${task.id}:0` }], [{ ...noneBtn, text: T.noSomethingElse }], lastRow] };
     }
     if (task.kind === 'line') {
       return { caption: `${T.askLine}\n\n${choices.map((c, i) => `${fa(i + 1)}. ${c}`).join('\n\n')}`, typeIt: false,
         kb: [choices.map((_, i) => ({ text: fa(i + 1), callback_data: `a:${task.id}:${i}` })), [noneBtn], lastRow] };
     }
-    return { caption: (task.word_to ?? 0) - (task.word_from ?? 0) > 1 ? T.askWords : T.askWord, typeIt: false,
+    return { caption: where ?? ((task.word_to ?? 0) - (task.word_from ?? 0) > 1 ? T.askWords : T.askWord), typeIt: false,
       kb: [...choices.map((c, i) => [{ text: c, callback_data: `a:${task.id}:${i}` }]), [noneBtn], lastRow] };
   }
 
@@ -396,4 +398,11 @@ function shuffle<T>(xs: T[]): T[] {
   const a = [...xs];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
+}
+
+/** The caption naming a word by its neighbours, for a word question shown without a box (tasks.near). */
+function named(task: Task): string | null {
+  if (!task.near) return null;
+  const [before, after] = JSON.parse(task.near) as [string | null, string | null];
+  return before && after ? T.askBetween(before, after) : before ? T.askAfter(before) : after ? T.askBefore(after) : T.askAlone;
 }

@@ -17,6 +17,8 @@ export interface Task {
   tg_file_id: string | null;
   choices: string;            // JSON array
   known_answer: string | null;
+  machine_answer: string | null;   // Fable's reading as one vote (import/rules.ts); NULL for most questions
+  near: string | null;             // JSON [word before, word after]: shown without a box, named by these (import/locate.ts)
   answers_needed: number;
   answers_max: number;
   status: 'open' | 'done' | 'disputed';
@@ -229,7 +231,7 @@ export class Db {
         `SELECT a.answer, u.known_seen, u.known_right FROM answers a JOIN users u ON u.id = a.user_id WHERE a.task_id = ?`,
       ).bind(task.id).all<{ answer: string; known_seen: number; known_right: number }>();
       const votes: Vote[] = results.map(r => ({ answer: r.answer, weight: weight(r.known_seen, r.known_right) }));
-      outcome = decide(votes, task.answers_needed, task.answers_max);
+      outcome = decide(votes, task.answers_needed, task.answers_max, task.machine_answer);
     }
     if (outcome.status === 'open' || (task.status === 'done' && !maintainer)) return true;
     // The part's count moves with the question's status, judged on the stored status, not on this possibly stale
@@ -282,7 +284,7 @@ export class Db {
       `SELECT a.answer, u.known_seen, u.known_right FROM answers a JOIN users u ON u.id = a.user_id WHERE a.task_id = ?`,
     ).bind(task.id).all<{ answer: string; known_seen: number; known_right: number }>();
     const outcome = decide(results.map(r => ({ answer: r.answer, weight: weight(r.known_seen, r.known_right) })),
-      task.answers_needed, task.answers_max);
+      task.answers_needed, task.answers_max, task.machine_answer);
     const result = outcome.status === 'done' ? outcome.result : null;
     await this.db.batch([
       this.db.prepare(`UPDATE parts SET questions_done = questions_done + (?3 = 'done')

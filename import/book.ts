@@ -18,7 +18,7 @@ export interface Book {
   takedown_contact: string;
   answers_needed: number;     // matching answers that close a question where the machines have no majority
   answers_max: number;        // most people asked before such a question is called disputed
-  ask_spacing: boolean;       // ask about differences only in spaces or half-spaces? false: the majority decides
+  ask_spacing: boolean;       // no longer read: spacing is typography, settled by import/rules.ts (DECISIONS 78)
   held_out_parts: string[];   // parts (issues, volumes) kept for testing Khana: never training data
   not_for_khana?: string[];   // lines kept in the text but in no Khana export, train or test (e.g. another language)
   open_parts?: string[];      // parts open to people when first imported; later opened and closed by a maintainer

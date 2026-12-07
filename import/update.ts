@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { dataDir } from '../shared/env.ts';
 import { RECOUNT } from '../shared/counts.ts';
 import { loadBook } from './book.ts';
-import { planLines, writeImage, q, lineIdSql, notForKhanaSql, taskColumns, taskValues, type PlannedLine, type PlannedTask } from './build.ts';
+import { planLines, writeImage, q, lineIdSql, notForKhanaSql, rulesJson, taskColumns, taskValues, type PlannedLine, type PlannedTask } from './build.ts';
 
 interface LiveLine {
   id: number; ref: string; level: string; suggested: string; parts: string; final_text: string | null; status: string;
@@ -141,7 +141,7 @@ export async function planUpdate(id: string, dbFile: string, outDir: string): Pr
   sql.push(`DELETE FROM tasks WHERE line_id IN (SELECT line_id FROM replan);`);
   for (const pl of replan) {
     const lid = lineId(pl.line.line);
-    sql.push(`UPDATE lines SET level = ${q(pl.level)}, suggested = ${q(pl.line.suggested)}, parts = ${q(JSON.stringify(pl.parts))}, final_text = ${q(pl.finalText)}, status = ${q(pl.status)}, width = ${q(pl.width)}, height = ${q(pl.height)} WHERE id = ${lid} AND id IN (SELECT line_id FROM replan);`);
+    sql.push(`UPDATE lines SET level = ${q(pl.level)}, suggested = ${q(pl.line.suggested)}, parts = ${q(JSON.stringify(pl.parts))}, final_text = ${q(pl.finalText)}, status = ${q(pl.status)}, width = ${q(pl.width)}, height = ${q(pl.height)}, rules = ${q(rulesJson(pl.rules))} WHERE id = ${lid} AND id IN (SELECT line_id FROM replan);`);
     for (const t of pl.tasks) {
       sql.push(`INSERT INTO tasks ${taskColumns} SELECT * FROM (VALUES ${taskValues(t, pl.line.part ?? '', lid)}) WHERE ${lid} IN (SELECT line_id FROM replan);`);
     }
