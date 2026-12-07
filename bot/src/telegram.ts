@@ -40,6 +40,10 @@ export class TelegramError extends Error {
   get blocked(): boolean { return this.code === 403; }
 }
 
+/** Each try's limit, and the waits before the second and third try. */
+const CALL_TIMEOUT_MS = 15_000;
+const RETRY_WAITS_MS = [500, 2_000];
+
 export class Telegram {
   /** `api` is overridable so tests can point the bot at a fake Telegram. */
   private token: string;
@@ -48,11 +52,25 @@ export class Telegram {
 
   async call<T = unknown>(method: string, body: Record<string, unknown> | FormData): Promise<T> {
     const isForm = body instanceof FormData;
-    const res = await fetch(`${this.api}/bot${this.token}/${method}`, {
+    const send = () => fetch(`${this.api}/bot${this.token}/${method}`, {
       method: 'POST',
       headers: isForm ? undefined : { 'content-type': 'application/json' },
       body: isForm ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
+    // The server sometimes cannot reach Telegram for a moment (connection timed out or reset, about ten a day in
+    // December 2026). The answer is already saved by then, but without the call the person's button keeps spinning
+    // and no next question comes. So a call that failed on the network is tried again, twice, after a short wait.
+    // Telegram's own refusals (TelegramError) are not retried. A reset after Telegram got the request can, rarely,
+    // show a message twice; that is better than showing nothing.
+    let res: Response;
+    for (let attempt = 0; ; attempt++) {
+      try { res = await send(); break; }
+      catch (err) {
+        if (attempt >= RETRY_WAITS_MS.length) throw err;
+        await new Promise(r => setTimeout(r, RETRY_WAITS_MS[attempt]));
+      }
+    }
     const data = await res.json() as { ok: boolean; result?: T; error_code?: number; description?: string };
     if (!data.ok) throw new TelegramError(data.error_code ?? res.status, data.description ?? '');
     return data.result as T;

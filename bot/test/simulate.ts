@@ -15,6 +15,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { dataDir } from '../../shared/env.ts';
+import { asksGaf } from '../../shared/persian.ts';
 
 const BOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ROOT = join(BOT, '..');
@@ -415,10 +416,20 @@ try {
   console.log('     ', JSON.stringify(se));
 
   console.log('open answers');
+  // One settled line stands in for p194's Turkish verse: kept out of Khana's data, so out of the open answers too.
+  const keptOut = sql(`SELECT l.id, l.ref FROM tasks t JOIN lines l ON l.id = t.line_id
+    WHERE t.project_id = 'sur-esrafil' AND t.status = 'done' AND t.result IS NOT NULL LIMIT 1`)[0];
+  ok(sql(`SELECT COUNT(*) AS n FROM lines WHERE not_for_khana = 1`)[0].n === 0, 'the import marks no line as not for Khana when the book lists none');
+  sqlDb.prepare(`UPDATE lines SET not_for_khana = 1 WHERE id = ?`).run(keptOut.id);
+  // And one settled question becomes a choice between ک and گ, since the pages here have none settled.
+  // Both changes are undone after these checks, so the exports further down see the import as it was.
+  const gafTask = sql(`SELECT t.id, t.choices FROM tasks t JOIN lines l ON l.id = t.line_id
+    WHERE t.project_id = 'sur-esrafil' AND t.status = 'done' AND l.not_for_khana = 0 LIMIT 1`)[0];
+  sqlDb.prepare(`UPDATE tasks SET choices = '["نگاه","نکاه"]' WHERE id = ?`).run(gafTask.id);
   const openIdx = await (await admin('/admin/open')).json() as any;
   const seOpen = openIdx.books.find((b: any) => b.id === 'sur-esrafil');
-  const settled = sql(`SELECT t.id, t.result, pg.split FROM tasks t JOIN lines l ON l.id = t.line_id JOIN pages pg ON pg.id = l.page_id
-    WHERE t.project_id = 'sur-esrafil' AND t.status = 'done'`);
+  const settled = sql(`SELECT t.id, t.ref, t.result, t.choices, pg.split FROM tasks t JOIN lines l ON l.id = t.line_id JOIN pages pg ON pg.id = l.page_id
+    WHERE t.project_id = 'sur-esrafil' AND t.status = 'done' AND l.not_for_khana = 0`);
   ok(seOpen && seOpen.questions === settled.length && settled.length > 0, 'every question people settled is published, nightly, with no hand step');
   const jl = (await (await fetch(BASE + seOpen.jsonl)).text()).trim().split('\n').map(l => JSON.parse(l));
   const machineOnly = sql(`SELECT l.final_text FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = 'sur-esrafil'
@@ -426,6 +437,12 @@ try {
   const jlText = JSON.stringify(jl);
   ok(jl.length === settled.length && !jl.some((r: any) => 'choices' in r || 'readings' in r) && !machineOnly.some((r: any) => jlText.includes(r.final_text)),
      "only people's answers: no machine readings, no lines the machines settled alone");
+  ok(!jl.some((r: any) => r.line === keptOut.ref), 'a line the book keeps out of Khana\'s data is not published');
+  const gafRefs = new Set(settled.filter((t: any) => asksGaf(JSON.parse(t.choices))).map((t: any) => t.ref));
+  ok(jl.every((r: any) => Boolean(r.gaf_by_people) === gafRefs.has(r.id)), `questions where people chose between ک and گ say so (${gafRefs.size} here)`);
+  ok(gafRefs.size > 0 && jl.some((r: any) => r.gaf_by_people === true), 'and that mark reaches the published file');
+  sqlDb.prepare(`UPDATE tasks SET choices = ? WHERE id = ?`).run(gafTask.choices, gafTask.id);
+  sqlDb.prepare(`UPDATE lines SET not_for_khana = 0 WHERE id = ?`).run(keptOut.id);
   ok(jl.every((r: any) => r.split === 'train' || r.split === 'test')
      && jl.filter((r: any) => r.split === 'test').length === settled.filter((t: any) => t.split === 'test').length, 'each answer says whether it is held out');
   const zipRes = await fetch(BASE + seOpen.zip);

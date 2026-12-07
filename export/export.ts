@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dataDir, env } from '../shared/env.ts';
+import { asksGaf } from '../shared/persian.ts';
 import { loadBook, lineImage, splitOf } from '../import/book.ts';
 
 const BOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bot');
@@ -135,22 +136,7 @@ From the ${remote ? 'live' : 'local'} Komak-khan database.
   return counts;
 }
 
-/**
- * Whether a question asked people to choose between ک and گ: two of its choices are the same but for ک/گ (spacing
- * aside). People answer such questions by sense (the word that is meant), while the stroke of گ often did not
- * print; so the text of these lines may not follow the ink, and the training export marks them (owner, 2026-12-02).
- */
-export function asksGaf(choices: string[]): boolean {
-  const spacing = (c: string) => c.replace(/[\s\u200c]/g, '');
-  const folded = new Map<string, string>();
-  for (const c of choices) {
-    const k = spacing(c).replace(/گ/g, 'ک');
-    const seen = folded.get(k);
-    if (seen !== undefined && seen !== spacing(c)) return true;
-    folded.set(k, spacing(c));
-  }
-  return false;
-}
+export { asksGaf };   // kept here too: the tests and dataset.ts reach it through this file
 
 /** The book's settled lines where people chose between ک and گ (asksGaf), by line ref. */
 export async function gafByPeople(project: string, remote: boolean): Promise<Set<string>> {

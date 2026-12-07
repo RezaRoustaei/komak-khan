@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { dataDir } from '../shared/env.ts';
 import { RECOUNT } from '../shared/counts.ts';
 import { loadBook } from './book.ts';
-import { planLines, writeImage, q, lineIdSql, taskColumns, taskValues, type PlannedLine, type PlannedTask } from './build.ts';
+import { planLines, writeImage, q, lineIdSql, notForKhanaSql, taskColumns, taskValues, type PlannedLine, type PlannedTask } from './build.ts';
 
 interface LiveLine {
   id: number; ref: string; level: string; suggested: string; parts: string; final_text: string | null; status: string;
@@ -148,6 +148,7 @@ export async function planUpdate(id: string, dbFile: string, outDir: string): Pr
   }
   sql.push(...sqlReadings, ...sqlLevels);
   sql.push(`DROP TABLE replan;`);
+  sql.push(notForKhanaSql(id, book.not_for_khana));
   sql.push(RECOUNT + ';');
   writeFileSync(join(outDir, 'update.sql.tmp'), sql.join('\n') + '\n');
   renameSync(join(outDir, 'update.sql.tmp'), join(outDir, 'update.sql'));

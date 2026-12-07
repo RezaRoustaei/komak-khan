@@ -78,3 +78,20 @@ export function cleanTyped(text: string): string {
 export function inkLength(text: string): number {
   return [...text.replace(MARKS, '').replace(ZWNJ, '')].length;
 }
+
+/**
+ * Whether a question asked people to choose between ک and گ: two of its choices are the same but for ک/گ (spacing
+ * aside). People answer such questions by sense (the word that is meant), while the stroke of گ often did not
+ * print; so the text of these lines may not follow the ink, and the exports mark them (owner, 2026-12-02).
+ */
+export function asksGaf(choices: string[]): boolean {
+  const spacing = (c: string) => c.replace(/[\s\u200c]/g, '');
+  const folded = new Map<string, string>();
+  for (const c of choices) {
+    const k = spacing(c).replace(/گ/g, 'ک');
+    const seen = folded.get(k);
+    if (seen !== undefined && seen !== spacing(c)) return true;
+    folded.set(k, spacing(c));
+  }
+  return false;
+}

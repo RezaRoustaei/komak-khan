@@ -8,6 +8,7 @@
 // PORT, DATA_DIR.
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep, extname, dirname } from 'node:path';
 import { Readable } from 'node:stream';
@@ -16,6 +17,10 @@ import { Database, type Sql, type Statement } from './src/sqlite.ts';
 import { Files } from './src/files.ts';
 import { handle, refreshOpen, scheduled, type Env, type Host } from './src/index.ts';
 import { migrate } from './src/migrate.ts';
+
+// Calls to Telegram failed with ETIMEDOUT from connecting: Node tries each of Telegram's addresses (IPv6, IPv4) for
+// only 250 ms before giving up on it, too short on a slow moment. A second each is still quick when one works.
+setDefaultAutoSelectFamilyAttemptTimeout(1_000);
 
 const BOT = dirname(fileURLToPath(import.meta.url));
 const SITE = resolve(BOT, '..', 'site');

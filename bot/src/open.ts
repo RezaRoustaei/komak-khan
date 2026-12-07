@@ -8,10 +8,12 @@
 //   open/index.json            what is there, with counts and the date, and the lines people settled lately
 //
 // Held-out questions (Khana's evaluation set, CLAUDE.md) go only to test.jsonl and images/test/, and every record
-// says its split. Files in open/ that a run did not write are removed, so nothing stale stays downloadable.
+// says its split. Lines the book keeps out of Khana's data (lines.not_for_khana, e.g. another language) are left out
+// altogether, as in the exports; questions where people chose between ک and گ carry `gaf_by_people`, as there
+// (DECISIONS 73, 74). Files in open/ that a run did not write are removed, so nothing stale stays downloadable.
 
 import { rmSync, statSync } from 'node:fs';
-import { NOT_TEXT } from '../../shared/persian.ts';
+import { NOT_TEXT, asksGaf } from '../../shared/persian.ts';
 import type { Sql } from './sqlite.ts';
 import type { Files } from './files.ts';
 import { ZipWriter } from './zip.ts';
@@ -19,7 +21,7 @@ import { ZipWriter } from './zip.ts';
 const FRESH = 3;   // lines shown on the page
 
 interface Settled {
-  id: number; ref: string; kind: string; result: string; by_maintainer: number; image_key: string | null;
+  id: number; ref: string; kind: string; result: string; choices: string; by_maintainer: number; image_key: string | null;
   page: string; page_label: string | null; part: string | null; split: 'train' | 'test'; line: string;
   people: number; typed: number | null;
 }
@@ -42,12 +44,12 @@ export async function writeOpen(db: Sql, files: Files): Promise<OpenIndex> {
   const jl = (a: string[]) => a.join('\n') + (a.length ? '\n' : '');
   for (const p of projects) {
     const { results: rows } = await db.prepare(`/* scan ok: nightly open answers */
-      SELECT t.id, t.ref, t.kind, t.result, t.known_answer IS NOT NULL AS by_maintainer, t.image_key,
+      SELECT t.id, t.ref, t.kind, t.result, t.choices, t.known_answer IS NOT NULL AS by_maintainer, t.image_key,
         pg.ref AS page, pg.label_fa AS page_label, pg.part, pg.split, l.ref AS line,
         (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.answer <> '') AS people,
         (SELECT MAX(a.typed) FROM answers a WHERE a.task_id = t.id AND a.answer = t.result) AS typed
       FROM tasks t JOIN lines l ON l.id = t.line_id JOIN pages pg ON pg.id = l.page_id
-      WHERE t.project_id = ? AND t.status = 'done' AND t.result IS NOT NULL
+      WHERE t.project_id = ? AND t.status = 'done' AND t.result IS NOT NULL AND l.not_for_khana = 0
       ORDER BY t.id`).bind(p.id).all<Settled>();
 
     const zipName = `${p.id}-answers.zip`, jsonlName = `${p.id}-answers.jsonl`;
@@ -62,6 +64,7 @@ export async function writeOpen(db: Sql, files: Files): Promise<OpenIndex> {
           id: r.ref, image, kind: r.kind,
           text: r.result === NOT_TEXT ? '' : r.result, not_text: r.result === NOT_TEXT,
           people: r.people, typed: Boolean(r.typed), settled_by: r.by_maintainer ? 'maintainer' : 'people',
+          ...(asksGaf(JSON.parse(r.choices)) ? { gaf_by_people: true } : {}),
           page: r.page, page_label: r.page_label, part: r.part, line: r.line,
           // Khana's evaluation set: for testing only, never for training.
           split: r.split,
@@ -119,6 +122,8 @@ alone. Only these answers are here: not the machines' readings, and not the line
     \`not_text\`: people agreed the box holds no text (then \`text\` is empty);
   - \`people\`: how many people answered; \`typed\`: whether the reading was typed rather than chosen;
     \`settled_by\`: \`people\`, or \`maintainer\`;
+  - \`gaf_by_people: true\` (only where it applies): people chose between ک and گ. They answer by the word that is
+    meant, so \`text\` may write گ where the stroke of گ did not print. Decide whether to use these;
   - \`page\`, \`page_label\`, \`part\`, \`line\`: where it is in the book.
 - \`test.jsonl\` and \`images/test/\` (${test} questions) are a held-out evaluation set: **evaluation only, do not
   train on it.**
@@ -126,7 +131,8 @@ alone. Only these answers are here: not the machines' readings, and not the line
 ## Limits
 
 The images carry the pink box as drawn for people, and are cut around the doubt, not whole lines. Nothing about
-who answered is included.
+who answered is included. Lines the book keeps out of Khana's training and test data (another language, for
+example) are not here.
 `;
 }
 

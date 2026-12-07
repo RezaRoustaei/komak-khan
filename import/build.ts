@@ -163,6 +163,14 @@ export const foldForms = (s: string) => s.replace(/ك/g, 'ک').replace(/[يى]/g
 export const q = (v: string | number | null | undefined): string =>
   v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${v.replace(/'/g, "''")}'`;
 
+/**
+ * Marks the book's lines that stay out of Khana's data (book.json `not_for_khana`) and clears the mark on all the
+ * others, so the server's nightly open answers can leave them out without the book folder (migration 0006).
+ */
+export const notForKhanaSql = (id: string, refs: string[] = []) =>
+  `/* scan ok: import, one book's lines */ UPDATE lines SET not_for_khana = (ref IN (${refs.map(q).join(', ')}))
+  WHERE page_id IN (SELECT id FROM pages WHERE project_id = ${q(id)});`;
+
 /** The id of a book's line, by its ref, as an SQL expression. */
 export const lineIdSql = (id: string, ref: string) =>
   `(SELECT l.id FROM lines l JOIN pages pg ON pg.id = l.page_id WHERE pg.project_id = ${q(id)} AND l.ref = ${q(ref)})`;
@@ -255,6 +263,7 @@ ON CONFLICT (id) DO UPDATE SET title_fa = excluded.title_fa, title_en = excluded
     };
     prune(imgDir);
     writeFileSync(manifestFile, JSON.stringify(manifest));
+    sql.push(notForKhanaSql(id, book.not_for_khana));
     sql.push(RECOUNT + ';');   // the parts' progress counts, from what was just imported
     writeFileSync(join(outDir, 'import.sql.tmp'), sql.join('\n') + '\n');
     renameSync(join(outDir, 'import.sql.tmp'), join(outDir, 'import.sql'));

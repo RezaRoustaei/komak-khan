@@ -262,8 +262,8 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     Berlin, with a pause message before and an all-clear after (`tools/broadcast.ts`). ک/گ-only differences now go
     to people.
 73. **p194's Turkish verse stays out of Khana's exports** (owner, 2026-12-01): book.json `not_for_khana` lists the
-    59 lines; the text keeps them. The server's nightly open answers (`bot/src/open.ts`) do not read book.json and
-    must learn this before issue 23 opens (GitHub issue #2).
+    59 lines; the text keeps them. The server's nightly open answers (`bot/src/open.ts`) do not read book.json, so
+    the mark is also kept in the database (`lines.not_for_khana`, decision 76).
 74. **People answer by sense, not ink** (owner: "people are scoring what is the correct thing, not what it's
     typed"), and the owner judged a hint in the bot too late. So the exports keep the lines where people chose
     between ک and گ and mark them `gaf_by_people` (owner chose this); Khana's training decides. 504 questions on 498
@@ -271,6 +271,14 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
 75. **The edition list (printer's errors) is parked** (owner: "log this for later. no time now. but don't lose
     it"): 1,575 proposals from Fable's ؟ flags, kept outside the repository with the plan for picking it up.
     Nothing is written to the book without the owner's go.
+76. **The open answers follow the exports' two marks** (GitHub issue #2, 2026-12-07): `lines.not_for_khana` is set by
+    the import and by `import/update.ts` from book.json, and the nightly open answers leave those lines out; a
+    question where people chose between ک and گ carries `gaf_by_people` there too, worked out from its choices.
+77. **Calls to Telegram are tried again** (2026-12-07): about ten a day failed on the network (connection timed
+    out or reset), leaving the person's button spinning with no next question though the answer was saved. A call
+    now has 15 seconds, and one that failed on the network is tried twice more (after 0.5 and 2 seconds); the server
+    also gives each of Telegram's addresses a second to connect instead of Node's 250 ms. A rare double message is
+    the price.
 
 ## For your review
 
