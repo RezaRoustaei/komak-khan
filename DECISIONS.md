@@ -297,6 +297,10 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     locate.ts`). On 40 random questions, 20 of 21 sure boxes were exact (the miss, a number, is fixed). Where a box
     is not sure, the bot shows the whole line and names the word by its neighbours ("میان «…» و «…» چه
     نوشته؟"). Questions people had already started keep their answers (`import/rework.ts`).
+    Every word question shows the whole line with the box drawn on it, never a crop (owner: a few words cut out
+    were "pretty much impossible to guess" without the sentence); a long line is cut in two only between words
+    Tesseract found. The Turkish lines on page 194 are set aside (disputed) for a reader of Turkish, since the
+    bot's people read Persian.
 
 ## For your review
 

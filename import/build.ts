@@ -18,8 +18,8 @@ import { RECOUNT } from '../shared/counts.ts';
 import { marksKey, withoutUnsure } from '../shared/persian.ts';
 import { planLine, type Doubt } from './align.ts';
 import { rule, type RuleName } from './rules.ts';
-import { measureInk, wordImage, lineImage as drawLine } from './box.ts';
-import { tessWords, locate, doubtBox, type Located } from './locate.ts';
+import { measureInk, lineImage as drawLine } from './box.ts';
+import { tessWords, locate, doubtBox, wordGaps, type Located, type TessWord } from './locate.ts';
 import { loadBook, lineImage, splitOf, type Book, type BookLine } from './book.ts';
 
 /** How many people each kind of doubt needs: [weighted matching answers to close, most people to ask]. */
@@ -103,9 +103,9 @@ export async function* planLines(id: string, book: Book, lines: BookLine[], dir:
     const plan = image ? planLine(line.suggested, readings) : null;
     const ink = image ? await measureInk(image) : null;
     // Where the words are, read by Tesseract only for lines with a word question (locate.ts).
-    let loc: Located[] | null = null;
-    const located = () => loc ??= locate(plan!.pivot,
-      tessWords(join(dir, line.image!), join(dataDir('build', id), 'tess', `${line.line}.tsv`), dataDir('tessdata')));
+    let tw: TessWord[] | null = null, loc: Located[] | null = null;
+    const tess = () => tw ??= tessWords(join(dir, line.image!), join(dataDir('build', id), 'tess', `${line.line}.tsv`), dataDir('tessdata'));
+    const located = () => loc ??= locate(plan!.pivot, tess());
     const parts: LinePart[] = [];
     const tasks: PlannedTask[] = [];
     const rules: Partial<Record<RuleName, number>> = {};
@@ -123,8 +123,10 @@ export async function* planLines(id: string, book: Book, lines: BookLine[], dir:
         box_x0: box ? +(box.x0 / ink!.width).toFixed(4) : null, box_x1: box ? +(box.x1 / ink!.width).toFixed(4) : null,
         image_key: `${id}/${ref}.jpg`, choices: shuffle(choices, ref), machine_answer: machine ?? null, near,
         answers_needed: needed, answers_max: max,
-        drawing: createHash('sha1').update(image!).update(JSON.stringify([kind, box])).digest('hex').slice(0, 16),
-        draw: () => box ? wordImage(image!, ink!, box) : drawLine(image!, ink!),
+        drawing: createHash('sha1').update(image!).update(JSON.stringify(['whole-line', kind, box])).digest('hex').slice(0, 16),
+        // Always the whole line, the box drawn on it: a crop of a few words is often impossible to read in old
+        // print without the sentence around it (owner, 2026-12-07).
+        draw: () => drawLine(image!, ink!, box ?? undefined, wordGaps(tess())),
       });
       parts.push({ task: `${id}/${ref}` });
     };

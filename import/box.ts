@@ -76,24 +76,43 @@ export async function wordImage(jpeg: Buffer, ink: Ink, box: { x0: number; x1: n
  * The whole line, enlarged. A long line is cut at a word gap near its middle and the halves stacked, right half on
  * top, because a 20:1 strip is unreadable in Telegram (and over 20:1 Telegram refuses it as a photo).
  */
-export async function lineImage(jpeg: Buffer, ink: Ink): Promise<Buffer> {
+export async function lineImage(jpeg: Buffer, ink: Ink, box?: { x0: number; x1: number }, wordGaps?: number[]): Promise<Buffer> {
   const h = ink.height;
   const scale = Math.max(1.6, OUT_HEIGHT_MIN / h);
   const textW = ink.right - ink.left + 1;
   const left = Math.max(0, ink.left - 4), right = Math.min(ink.width - 1, ink.right + 4);
+  // The doubtful words' box, drawn on the whole line so the sentence around it is there to read (owner, 2026-12-07:
+  // a crop of a few words was often impossible to guess from).
+  const frame = (W: number, H: number, x: number, y: number, w: number) => {
+    const stroke = Math.max(3, Math.round(H * 0.035));
+    return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect x="${x + stroke / 2}"
+      y="${y + stroke / 2}" width="${w - stroke}" height="${h * scale - stroke}" rx="${stroke * 2}" fill="none"
+      stroke="${BOX_COLOUR}" stroke-width="${stroke}"/></svg>`);
+  };
   if (textW <= 9 * h) {
-    return sharp(jpeg).extract({ left, top: 0, width: right - left + 1, height: h })
-      .resize(Math.round((right - left + 1) * scale), Math.round(h * scale), { kernel: 'lanczos3' })
-      .jpeg({ quality: 88 }).toBuffer();
+    const W = Math.round((right - left + 1) * scale), H = Math.round(h * scale);
+    let img = sharp(jpeg).extract({ left, top: 0, width: right - left + 1, height: h }).resize(W, H, { kernel: 'lanczos3' });
+    if (box) img = sharp(await img.png().toBuffer()).composite([{ input: frame(W, H, (box.x0 - left) * scale, 0, (box.x1 - box.x0) * scale) }]);
+    return img.flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer();
   }
   // Cut at the widest blank in the middle third: that is a gap between words, not one inside a word.
   const third = (ink.right - ink.left) / 3;
   let cut = Math.round((ink.left + ink.right) / 2), widest = 0;
-  for (let i = 0; i + 1 < ink.blobs.length; i++) {
-    const g0 = ink.blobs[i + 1].x1 + 1, g1 = ink.blobs[i].x0 - 1;   // blobs run right to left
+  // Never through the box: if no gap in the middle third is outside it, the gap outside it nearest the middle.
+  const outside = (c: number) => !box || c < box.x0 - 2 || c > box.x1 + 2;
+  let nearest = Infinity, fallback = cut;
+  // Gaps between words where Tesseract found them (import/locate.ts): in old print a gap inside a word can be as
+  // wide as one between words, so ink gaps alone may cut a word in two.
+  const gaps = wordGaps?.length ? wordGaps.map(c => [c - 4, c + 4]) :
+    ink.blobs.slice(0, -1).map((b, i) => [ink.blobs[i + 1].x1 + 1, b.x0 - 1]);   // blobs run right to left
+  for (const [g0, g1] of gaps) {
     const c = (g0 + g1) / 2;
+    if (!outside(c)) continue;
     if (c > ink.left + third && c < ink.right - third && g1 - g0 > widest) { widest = g1 - g0; cut = Math.round(c); }
+    const d = Math.abs(c - (ink.left + ink.right) / 2);
+    if (g1 - g0 >= MIN_GAP_PX && d < nearest) { nearest = d; fallback = Math.round(c); }
   }
+  if (widest === 0 && box) cut = nearest < Infinity ? fallback : (box.x0 - ink.left > ink.right - box.x1 ? box.x0 - 2 : box.x1 + 2);
   const rightHalf = { left: cut, width: right - cut + 1 };
   const leftHalf = { left, width: cut - left + 1 };
   const W = Math.max(rightHalf.width, leftHalf.width);
@@ -107,8 +126,17 @@ export async function lineImage(jpeg: Buffer, ink: Ink): Promise<Buffer> {
       { input: await part(leftHalf), left: W - leftHalf.width, top: h + gap },
     ]);
   const stacked = await canvas.png().toBuffer();
-  return sharp(stacked).resize(Math.round(W * scale), Math.round((2 * h + gap) * scale), { kernel: 'lanczos3' })
-    .jpeg({ quality: 88 }).toBuffer();
+  const OW = Math.round(W * scale), OH = Math.round((2 * h + gap) * scale);
+  const out = sharp(stacked).resize(OW, OH, { kernel: 'lanczos3' });
+  if (!box) return out.jpeg({ quality: 88 }).toBuffer();
+  // Where the box lands once the halves are stacked (a box across the cut, where no other gap was found, is
+  // clipped to the half holding most of it).
+  const onRight = (Math.min(box.x1, right) - Math.max(box.x0, cut)) >= (Math.min(box.x1, cut) - Math.max(box.x0, left));
+  const half = onRight ? rightHalf : leftHalf;
+  const bx0 = Math.max(box.x0, half.left), bx1 = Math.min(box.x1, half.left + half.width - 1);
+  const x = (W - half.width + bx0 - half.left) * scale, y = onRight ? 0 : (h + gap) * scale;
+  return sharp(await out.png().toBuffer()).composite([{ input: frame(OW, OH, x, y, (bx1 - bx0) * scale) }])
+    .flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer();
 }
 
 /**

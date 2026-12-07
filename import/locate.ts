@@ -147,3 +147,11 @@ export function doubtBox(pivot: string[], loc: Located[], from: number, to: numb
   }
   return { x0, x1, sure: rightOk && leftOk && endsOk && plausible };
 }
+
+/** Where to cut a long line in two without splitting a word: the middle of each gap between two words Tesseract
+ *  read next to each other. */
+export function wordGaps(tess: TessWord[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i + 1 < tess.length; i++) if (tess[i + 1].x1 < tess[i].x0) out.push((tess[i + 1].x1 + tess[i].x0) / 2);
+  return out;
+}
