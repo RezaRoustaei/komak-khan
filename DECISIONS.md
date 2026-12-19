@@ -302,6 +302,17 @@ checks where two machines agree; known answers from maintainers; «خوانا»;
     Tesseract found. The Turkish lines on page 194 are set aside (disputed) for a reader of Turkish, since the
     bot's people read Persian.
 
+## Stopped (2026-12-19)
+
+80. **The bot is stopped and its Railway project deleted** (owner: "remove it from railway/stop it in railway so we
+    don't pay more money"). In its three weeks 3 people answered 2,546 times, the last on 2026-12-09; nothing came
+    after, so the server was paid for doing nothing. Before it went: a final copy of the database and a final export
+    (train 13,295 lines, test 1,148), kept outside the repository with the owner's other copies; every question
+    image checked to exist in the build folder; a goodbye message to the 3 people (1,686 questions closed, 14,879 of
+    20,204 lines read); the webhook removed. Open at the end: 497 questions in the held-out issues 6, 17 and 31 and
+    4,969 in the other issues, never shown to people. The bot comes back with Khana's release, when there are people
+    to ask: DEPLOY.md, "Coming back".
+
 ## For your review
 
 - `node import/preview.ts sur-esrafil 60` writes `$KOMAK_DATA/build/sur-esrafil/preview.html`: 60 questions spread

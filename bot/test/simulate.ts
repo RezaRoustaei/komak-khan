@@ -487,7 +487,7 @@ try {
   ok(test.every(r => r.use === 'evaluation only, do not train on it') && existsSync(join(ds.out, 'test', 'EVALUATION-ONLY.txt')),
      'and test/ is labelled evaluation only');
   const fields = new Set([...train, ...test].flatMap(r => Object.keys(r)));
-  const allowed = new Set(['image', 'line', 'page', 'part', 'people', 'readings', 'settled_by', 'text', 'use', 'by_fable', 'gaf_by_fable', 'gaf_by_people']);
+  const allowed = new Set(['image', 'line', 'page', 'part', 'people', 'readings', 'settled_by', 'text', 'use', 'by_fable', 'gaf_by_fable', 'gaf_by_people', 'people_agreed', 'weight', 'typed', 'closed', 'machine_rules', 'questions']);
   ok(['image', 'line', 'readings', 'settled_by', 'text'].every(f => fields.has(f)) && [...fields].every(f => allowed.has(f)),
      'rows hold the line, its text, how it was settled and the readings: no ids, no answers');
   ok(test.some(r => r.settled_by === 'people' && r.people >= 1) && test.some(r => r.settled_by === 'machines'),

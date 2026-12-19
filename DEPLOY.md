@@ -162,6 +162,14 @@ To rebuild the book folder from the raw readings (only if those change): `node i
   `npm run simulate` (the whole server against a fake Telegram, ending with a busy day; needs the book folder in
   `$KOMAK_DATA/books/sur-esrafil/`; it builds its own small test books in a temporary folder).
 
+## Coming back (stopped 2026-12-19)
+
+The Railway project was deleted on 2026-12-19 (DECISIONS 80); the Telegram bot and its token still exist. To bring
+it back: sections 2-4 make a new project, volume and secrets and deploy; then put the final database copy back with
+`/admin/restore?really=1`, upload the question images with `node import/upload.ts sur-esrafil --from update` (its
+list of uploaded images names the old address, so all are sent again), and `POST /admin/setup` sets the webhook. The
+database copy and the images are in the data folder (`final-2026-12-19/`, `build/sur-esrafil/update/`).
+
 ## Costs
 
 One small always-on service and a volume, on the Railway plan already paid for: usage is billed by the minute of
